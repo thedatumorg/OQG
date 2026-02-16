@@ -102,6 +102,10 @@ def test_one_dataset(dataset: str, cfg: dict, eList: list[float]) -> dict:
     base = np.asarray(base, dtype=np.float32, order='C')
     p = oqglib.GGIndex(index_path, base, num_subspaces, dim)
 
+    # for i in range(10):
+    #     p.printNodeNeighborsPQCodes(i)
+    # exit()
+
     del npz
     del pq_codes
     del pq_centroids
@@ -123,6 +127,11 @@ def test_one_dataset(dataset: str, cfg: dict, eList: list[float]) -> dict:
             labels, latency = p.searchKNNPQ16(opq_matrix, query, ef_search, topk, num_refine)
             for i in range(repeat - 1):
                 labels, cur_latency = p.searchKNNPQ16(opq_matrix, query, ef_search, topk, num_refine)
+                latency = min(latency, cur_latency)
+        elif search_method == 3:
+            labels, latency = p.searchKNNPQ16Batch(opq_matrix, query, ef_search, topk, num_refine)
+            for i in range(repeat - 1):
+                labels, cur_latency = p.searchKNNPQ16Batch(opq_matrix, query, ef_search, topk, num_refine)
                 latency = min(latency, cur_latency)
         else:
             raise ValueError(f"unknown search_method={search_method}")
