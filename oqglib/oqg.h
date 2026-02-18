@@ -511,7 +511,43 @@ public:
         delete[] dst;
     }
 
-    
+    void printNodeNeighborsPQCodes(id_t nodeID) const {
+        if (nodeID >= curElements) {
+            printf("Invalid nodeID %u\n", nodeID);
+            return;
+        }
+
+        const Node& node = nodes[nodeID];
+
+        for (size_t level = 0; level < node.edges.size(); ++level) {
+            const Edge& edge = node.edges[level];
+
+            size_t validN = 0;
+            if (level < numNeighbors.size() && nodeID < numNeighbors[level].size()) {
+                validN = numNeighbors[level][nodeID];
+            } else {
+                validN = batchSize;
+            }
+
+            printf("===== Node %u, Level %zu, #Neighbors = %zu =====\n",
+                nodeID, level, validN);
+
+            for (size_t n = 0; n < validN; ++n) {
+                id_t neighborID = edge.neighbors[n];
+                printf("Neighbor %zu (id=%u): ", n, neighborID);
+
+                // neighborsCode 是转置后的：
+                // layout: [subspace][neighbor]
+                for (size_t s = 0; s < numSubspaces; ++s) {
+                    uint8_t code =
+                        edge.neighborsCode[s * batchSize + n];
+                    printf("%u ", (unsigned)code);
+                }
+                printf("\n");
+            }
+            printf("\n");
+        }
+    }
 
     template<size_t subspaceDim>
     dist_t computeDistance(
@@ -725,7 +761,6 @@ public:
             vmax = _mm512_mask_max_ps(vmax, finite, vmax, x);
         }
 
-        // 水平归约到标量
         alignas(64) float bufMin[16];
         alignas(64) float bufMax[16];
         _mm512_store_ps(bufMin, vmin);
