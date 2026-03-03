@@ -145,7 +145,7 @@ public:
     using dist_t = float;
     using id_t   = unsigned int;
     constexpr static size_t numCentroids = 256;
-    constexpr static size_t batchSize    = 32;
+    constexpr static size_t batchSize    = 64;
 
 private:
     template<size_t NumSubspaces, size_t dim>
@@ -178,10 +178,6 @@ private:
             if (!ifs) {
                 throw std::runtime_error("BatchIndex::load: read failed (stream error) for: " + path.string());
             }
-        }
-
-        void printNodeNeighborsPQCodes(int i) {
-            hnsw.printNodeNeighborsPQCodes(i);
         }
 
         void setRawVectors(const dist_t* ptr) { hnsw.setRawVectors(ptr); }
@@ -340,62 +336,6 @@ private:
 
             return py::make_tuple(out, latency);
         }
-
-
-        py::tuple searchKNNPQ16Batch(py::object rot, py::array oQueries, size_t efSearch, size_t k, size_t numRefine)
-        {
-            auto oQ = py::array_t<dist_t, py::array::c_style | py::array::forcecast>(oQueries);
-            if (oQ.ndim() != 2) throw std::invalid_argument("queries must be a 2-D numpy array");
-
-            py::array_t<dist_t, py::array::c_style | py::array::forcecast> R;
-            if(!rot.is_none()) {
-                R = py::array_t<dist_t, py::array::c_style | py::array::forcecast>(rot);
-            }
-
-            const ssize_t n = oQ.shape(0), d = oQ.shape(1);
-            py::array_t<unsigned int> out({n, static_cast<ssize_t>(k)});
-            auto O = out.mutable_unchecked<2>();
-            const float* Q = reinterpret_cast<float*>(
-                _mm_malloc(static_cast<size_t>(n) * static_cast<size_t>(dim) * sizeof(float), 64)
-            );
-
-            double latency = 0.0;
-            auto t0 = std::chrono::steady_clock::now();
-            if(!rot.is_none()) {
-                rotate(oQ.data(), R.data(), n, const_cast<float*>(Q));
-            } else {
-                _mm_free(const_cast<float*>(Q));
-                Q = oQ.data();
-            }
-
-            auto t2 = std::chrono::steady_clock::now();
-            double rotLatency = std::chrono::duration<double>(t2 - t0).count();
-
-            
-            for (ssize_t i = 0; i < n; ++i) {
-                const void* qi  = static_cast<const void*>(Q + i * d);
-                const void* oqi = static_cast<const void*>(oQ.data() + i * d);
-                auto ans = hnsw.searchKNNPQ16Batch(qi, oqi, efSearch, k, numRefine);
-                for (size_t j = 0; j < k; ++j) {
-                    unsigned int v = (j < ans.size()) ? ans[j].vecID : 0;
-                    O(i, j) = v;
-                }
-            }
-            auto t1 = std::chrono::steady_clock::now();
-            latency = std::chrono::duration<double>(t1 - t0).count();
-
-            if constexpr (gg::timing){
-                puts("Warning: Enable timing will introduce much overhead");
-                printf("Total Latency is %lf secs\n", latency);
-                printf("Rotation Latency is %lf secs\n", rotLatency);
-                printf("16UKernal Latency is %lf secs\n", gg::kernal16Latency / (1e9));
-                printf("LUT Construction latency is %lf secs\n", hnsw.lutLatency / (1e9));
-                printf("Exact LUT Construction latency is %lf secs\n", hnsw.lutConsLatency / (1e9));
-            }
-
-            return py::make_tuple(out, latency);
-        }
-        
 
         py::tuple searchKNN(py::array oQueries, size_t efSearch, size_t k)
         {
@@ -639,143 +579,12 @@ public:
         return std::visit([&](auto& x){ return x.searchKNNPQ16(queries, oQueries, efSearch, k, numRefine); }, impl);
     }
 
-    py::object searchKNNPQ16Batch(py::object queries, py::array oQueries, size_t efSearch, size_t k, size_t numRefine) {
-        return std::visit([&](auto& x){ return x.searchKNNPQ16Batch(queries, oQueries, efSearch, k, numRefine); }, impl);
-    }
-
-    
-
-    void printNodeNeighborsPQCodes(int i) {
-        return std::visit([&](auto& x){ return x.printNodeNeighborsPQCodes(i); }, impl);
-    }
 
     py::object searchKNN(py::array oQueries, size_t efSearch, size_t k) {
         return std::visit([&](auto& x){ return x.searchKNN(oQueries, efSearch, k); }, impl);
     }
 };
 
-static volatile float g_sink_f32 = 0.0f;
-static volatile double g_sink_f64 = 0.0;
-
-// 小工具：防止编译器把 value 消掉（比 asm barrier 更 portable）
-template <typename T>
-static inline void sink_value(T v) {
-    if constexpr (std::is_same_v<T, float>) {
-        g_sink_f32 += v;
-    } else if constexpr (std::is_same_v<T, double>) {
-        g_sink_f64 += v;
-    } else {
-        // fallback: cast to double
-        g_sink_f64 += static_cast<double>(v);
-    }
-}
-
-/**
- * one_d: 输入 shape=(d,) float32/float64
- * 读 q 并做一次加法累加 (sum += q[i] + 1.0)
- * 返回一个标量（同时也写入 volatile sink）
- */
-py::object one_d(py::array q) {
-    py::buffer_info info = q.request();
-    if (info.ndim != 1) {
-        throw std::runtime_error("one_d expects a 1D numpy array with shape (d,).");
-    }
-    const ssize_t d = info.shape[0];
-
-    // contiguous check (optional but recommended for stable)
-    // if (info.strides[0] != (ssize_t)info.itemsize) throw ...
-
-    if (info.format == py::format_descriptor<float>::format()) {
-        const float* ptr = static_cast<const float*>(info.ptr);
-
-        float sum = 0.0f;
-        // use volatile temp to prevent vectorization removing everything
-        volatile float v = 0.0f;
-
-        for (ssize_t i = 0; i < d; ++i) {
-            // "read and add once"
-            v = ptr[i] + 1.0f;
-            sum += v;
-        }
-
-        sink_value(sum);
-        return py::float_(sum);
-    }
-
-    if (info.format == py::format_descriptor<double>::format()) {
-        const double* ptr = static_cast<const double*>(info.ptr);
-
-        double sum = 0.0;
-        volatile double v = 0.0;
-
-        for (ssize_t i = 0; i < d; ++i) {
-            v = ptr[i] + 1.0;
-            sum += v;
-        }
-
-        sink_value(sum);
-        return py::float_(sum);
-    }
-
-    throw std::runtime_error("one_d only supports float32/float64 arrays.");
-}
-
-/**
- * many_nd: 输入 shape=(n,d) float32/float64
- * 每行读一遍并做加法累加，返回一个标量
- */
-py::object many_nd(py::array qs) {
-    py::buffer_info info = qs.request();
-    if (info.ndim != 2) {
-        throw std::runtime_error("many_nd expects a 2D numpy array with shape (n, d).");
-    }
-    const ssize_t n = info.shape[0];
-    const ssize_t d = info.shape[1];
-
-    // We support non-contiguous by strides too, but contiguous is best for stable measurement.
-    const ssize_t stride0 = info.strides[0];
-    const ssize_t stride1 = info.strides[1];
-
-    if (info.format == py::format_descriptor<float>::format()) {
-        const char* base = static_cast<const char*>(info.ptr);
-
-        float total = 0.0f;
-        volatile float v = 0.0f;
-
-        for (ssize_t i = 0; i < n; ++i) {
-            const char* row = base + i * stride0;
-            for (ssize_t j = 0; j < d; ++j) {
-                const float x = *reinterpret_cast<const float*>(row + j * stride1);
-                v = x + 1.0f;
-                total += v;
-            }
-        }
-
-        sink_value(total);
-        return py::float_(total);
-    }
-
-    if (info.format == py::format_descriptor<double>::format()) {
-        const char* base = static_cast<const char*>(info.ptr);
-
-        double total = 0.0;
-        volatile double v = 0.0;
-
-        for (ssize_t i = 0; i < n; ++i) {
-            const char* row = base + i * stride0;
-            for (ssize_t j = 0; j < d; ++j) {
-                const double x = *reinterpret_cast<const double*>(row + j * stride1);
-                v = x + 1.0;
-                total += v;
-            }
-        }
-
-        sink_value(total);
-        return py::float_(total);
-    }
-
-    throw std::runtime_error("many_nd only supports float32/float64 arrays.");
-}
 
 PYBIND11_PLUGIN(oqglib) {
         py::module m("oqglib");
@@ -794,18 +603,7 @@ PYBIND11_PLUGIN(oqglib) {
             .def("addPoints", &GGIndex::addPoints)
             .def("searchKNNPQ", &GGIndex::searchKNNPQ)
             .def("searchKNN", &GGIndex::searchKNN)
-            .def("searchKNNPQ16", &GGIndex::searchKNNPQ16)
-            .def("searchKNNPQ16Batch", &GGIndex::searchKNNPQ16Batch)
-            .def("printNodeNeighborsPQCodes", &GGIndex::printNodeNeighborsPQCodes);
+            .def("searchKNNPQ16", &GGIndex::searchKNNPQ16);
 
-
-            m.def("one_d", &one_d,
-          py::arg("q"),
-          "Consume one query (d,) and do one add per dim (anti-optimized).");
-
-    m.def("many_nd", &many_nd,
-          py::arg("qs"),
-          "Consume batch queries (n,d) and do one add per element (anti-optimized).");
         return m.ptr();
 }
-

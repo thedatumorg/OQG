@@ -6,7 +6,7 @@ Then start to install oqglib:
 ```
 sudo apt install gcc-14
 git clone https://github.com/TheDatumOrg/OQG.git
-conda create -n oqg python==3.10 
+conda create -n oqg -c conda-forge python=3.10
 conda activate oqg
 conda install -c conda-forge openblas  
 pip install cmake==3.28.3
