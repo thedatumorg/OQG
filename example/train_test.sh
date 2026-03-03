@@ -9,8 +9,14 @@
 ALL_DS=(netflix)
 
 
+# for ds in "${ALL_DS[@]}"; do
+#   echo "Running dataset: $ds"
+#   taskset -c 0-127 python train.py --ds "$ds"
+#   python test.py --ds "$ds"
+# done
+
 for ds in "${ALL_DS[@]}"; do
   echo "Running dataset: $ds"
-  taskset -c 0-127 python train.py --ds "$ds"
-  python test.py --ds "$ds"
+  taskset -c 0-127 python train_mn.py --ds "$ds"
+  python test_mn.py --ds "$ds"
 done

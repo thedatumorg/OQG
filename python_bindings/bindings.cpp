@@ -13,7 +13,8 @@
 #include <cblas.h>
 #include <stdexcept>
 #include <cstddef>
-#include "oqg.h"
+//#include "oqg.h"
+#include "mn_bindings.hpp"
 
 namespace py = pybind11;
 using namespace pybind11::literals;  // needed to bring in _a literal
@@ -24,118 +25,118 @@ We provide extra support here for 8-bit PQ and 16-bit distance accumulation.
 */
 
 
-template<class Function>
-inline void ParallelFor(size_t start, size_t end, size_t numThreads, Function fn) {
-    if (numThreads <= 0) {
-        numThreads = std::thread::hardware_concurrency();
-    }
+// template<class Function>
+// inline void ParallelFor(size_t start, size_t end, size_t numThreads, Function fn) {
+//     if (numThreads <= 0) {
+//         numThreads = std::thread::hardware_concurrency();
+//     }
 
-    if (numThreads == 1) {
-        for (size_t id = start; id < end; id++) {
-            fn(id, 0);
-        }
-    } else {
-        std::vector<std::thread> threads;
-        std::atomic<size_t> current(start);
+//     if (numThreads == 1) {
+//         for (size_t id = start; id < end; id++) {
+//             fn(id, 0);
+//         }
+//     } else {
+//         std::vector<std::thread> threads;
+//         std::atomic<size_t> current(start);
 
-        // keep track of exceptions in threads
-        // https://stackoverflow.com/a/32428427/1713196
-        std::exception_ptr lastException = nullptr;
-        std::mutex lastExceptMutex;
+//         // keep track of exceptions in threads
+//         // https://stackoverflow.com/a/32428427/1713196
+//         std::exception_ptr lastException = nullptr;
+//         std::mutex lastExceptMutex;
 
-        for (size_t threadId = 0; threadId < numThreads; ++threadId) {
-            threads.push_back(std::thread([&, threadId] {
-                while (true) {
-                    size_t id = current.fetch_add(1);
+//         for (size_t threadId = 0; threadId < numThreads; ++threadId) {
+//             threads.push_back(std::thread([&, threadId] {
+//                 while (true) {
+//                     size_t id = current.fetch_add(1);
 
-                    if (id >= end) {
-                        break;
-                    }
+//                     if (id >= end) {
+//                         break;
+//                     }
 
-                    try {
-                        fn(id, threadId);
-                    } catch (...) {
-                        std::unique_lock<std::mutex> lastExcepLock(lastExceptMutex);
-                        lastException = std::current_exception();
-                        /*
-                         * This will work even when current is the largest value that
-                         * size_t can fit, because fetch_add returns the previous value
-                         * before the increment (what will result in overflow
-                         * and produce 0 instead of current + 1).
-                         */
-                        current = end;
-                        break;
-                    }
-                }
-            }));
-        }
-        for (auto &thread : threads) {
-            thread.join();
-        }
-        if (lastException) {
-            std::rethrow_exception(lastException);
-        }
-    }
-}
-
-
-inline void assert_true(bool expr, const std::string & msg) {
-    if (expr == false) throw std::runtime_error("Unpickle Error: " + msg);
-    return;
-}
+//                     try {
+//                         fn(id, threadId);
+//                     } catch (...) {
+//                         std::unique_lock<std::mutex> lastExcepLock(lastExceptMutex);
+//                         lastException = std::current_exception();
+//                         /*
+//                          * This will work even when current is the largest value that
+//                          * size_t can fit, because fetch_add returns the previous value
+//                          * before the increment (what will result in overflow
+//                          * and produce 0 instead of current + 1).
+//                          */
+//                         current = end;
+//                         break;
+//                     }
+//                 }
+//             }));
+//         }
+//         for (auto &thread : threads) {
+//             thread.join();
+//         }
+//         if (lastException) {
+//             std::rethrow_exception(lastException);
+//         }
+//     }
+// }
 
 
-inline void get_input_array_shapes(const py::buffer_info& buffer, size_t* rows, size_t* features) {
-    if (buffer.ndim != 2 && buffer.ndim != 1) {
-        char msg[256];
-        snprintf(msg, sizeof(msg),
-            "Input vector data wrong shape. Number of dimensions %d. Data must be a 1D or 2D array.",
-            buffer.ndim);
-        throw std::runtime_error(msg);
-    }
-    if (buffer.ndim == 2) {
-        *rows = buffer.shape[0];
-        *features = buffer.shape[1];
-    } else {
-        *rows = 1;
-        *features = buffer.shape[0];
-    }
-}
+// inline void assert_true(bool expr, const std::string & msg) {
+//     if (expr == false) throw std::runtime_error("Unpickle Error: " + msg);
+//     return;
+// }
 
-inline std::vector<size_t> get_input_ids_and_check_shapes(const py::object& ids_, size_t feature_rows) {
-    std::vector<size_t> ids;
-    if (!ids_.is_none()) {
-        py::array_t < size_t, py::array::c_style | py::array::forcecast > items(ids_);
-        auto ids_numpy = items.request();
-        // check shapes
-        if (!((ids_numpy.ndim == 1 && ids_numpy.shape[0] == feature_rows) ||
-              (ids_numpy.ndim == 0 && feature_rows == 1))) {
-            char msg[256];
-            snprintf(msg, sizeof(msg),
-                "The input label shape %d does not match the input data vector shape %d",
-                ids_numpy.ndim, feature_rows);
-            throw std::runtime_error(msg);
-        }
-        // extract data
-        if (ids_numpy.ndim == 1) {
-            std::vector<size_t> ids1(ids_numpy.shape[0]);
-            for (size_t i = 0; i < ids1.size(); i++) {
-                ids1[i] = items.data()[i];
-            }
-            ids.swap(ids1);
-        } else if (ids_numpy.ndim == 0) {
-            ids.push_back(*items.data());
-        }
-    }
 
-    return ids;
-}
+// inline void get_input_array_shapes(const py::buffer_info& buffer, size_t* rows, size_t* features) {
+//     if (buffer.ndim != 2 && buffer.ndim != 1) {
+//         char msg[256];
+//         snprintf(msg, sizeof(msg),
+//             "Input vector data wrong shape. Number of dimensions %d. Data must be a 1D or 2D array.",
+//             buffer.ndim);
+//         throw std::runtime_error(msg);
+//     }
+//     if (buffer.ndim == 2) {
+//         *rows = buffer.shape[0];
+//         *features = buffer.shape[1];
+//     } else {
+//         *rows = 1;
+//         *features = buffer.shape[0];
+//     }
+// }
 
-inline std::filesystem::path canon_path(const py::object& any_path) {
-    py::object fspath = py::module::import("os").attr("fspath")(any_path);
-    std::string s = py::cast<std::string>(fspath);
-    return std::filesystem::path(s);
-}
+// inline std::vector<size_t> get_input_ids_and_check_shapes(const py::object& ids_, size_t feature_rows) {
+//     std::vector<size_t> ids;
+//     if (!ids_.is_none()) {
+//         py::array_t < size_t, py::array::c_style | py::array::forcecast > items(ids_);
+//         auto ids_numpy = items.request();
+//         // check shapes
+//         if (!((ids_numpy.ndim == 1 && ids_numpy.shape[0] == feature_rows) ||
+//               (ids_numpy.ndim == 0 && feature_rows == 1))) {
+//             char msg[256];
+//             snprintf(msg, sizeof(msg),
+//                 "The input label shape %d does not match the input data vector shape %d",
+//                 ids_numpy.ndim, feature_rows);
+//             throw std::runtime_error(msg);
+//         }
+//         // extract data
+//         if (ids_numpy.ndim == 1) {
+//             std::vector<size_t> ids1(ids_numpy.shape[0]);
+//             for (size_t i = 0; i < ids1.size(); i++) {
+//                 ids1[i] = items.data()[i];
+//             }
+//             ids.swap(ids1);
+//         } else if (ids_numpy.ndim == 0) {
+//             ids.push_back(*items.data());
+//         }
+//     }
+
+//     return ids;
+// }
+
+// inline std::filesystem::path canon_path(const py::object& any_path) {
+//     py::object fspath = py::module::import("os").attr("fspath")(any_path);
+//     std::string s = py::cast<std::string>(fspath);
+//     return std::filesystem::path(s);
+// }
 
 
 
@@ -604,6 +605,22 @@ PYBIND11_PLUGIN(oqglib) {
             .def("searchKNNPQ", &GGIndex::searchKNNPQ)
             .def("searchKNN", &GGIndex::searchKNN)
             .def("searchKNNPQ16", &GGIndex::searchKNNPQ16);
+
+        py::class_<MNGGIndex>(m, "MNGGIndex")
+            .def_readonly_static("numCentroids",  &MNGGIndex::numCentroids)
+            .def_readonly_static("batchSize",     &MNGGIndex::batchSize)
+
+            .def(py::init<size_t, size_t, size_t, size_t>())
+            .def(py::init<py::object, size_t, size_t>())
+            .def(py::init<py::object, py::object, size_t, size_t>())
+
+            .def("save", &MNGGIndex::save)
+            .def("load", py::overload_cast<py::object>(&MNGGIndex::load))
+            .def("load", py::overload_cast<py::object, py::object>(&MNGGIndex::load))
+            .def("addPoints", &MNGGIndex::addPoints)
+            .def("searchKNNPQ", &MNGGIndex::searchKNNPQ)
+            .def("searchKNN", &MNGGIndex::searchKNN)
+            .def("searchKNNPQ16", &MNGGIndex::searchKNNPQ16);
 
         return m.ptr();
 }
