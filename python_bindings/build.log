@@ -8,8 +8,8 @@ Building wheels for collected packages: oqglib
   Building wheel for oqglib (pyproject.toml): started
   Building wheel for oqglib (pyproject.toml): still running...
   Building wheel for oqglib (pyproject.toml): finished with status 'done'
-  Created wheel for oqglib: filename=oqglib-0.1.0-cp310-cp310-linux_x86_64.whl size=1539246 sha256=6c3368e5634882dbcc81a3b93546992697cca3d77659afc56800e47e2e54a005
-  Stored in directory: /tmp/pip-ephem-wheel-cache-pj5ubydv/wheels/59/f5/81/d34cbe0cddfe0a4764296d9a8579eacbe57ff56c0bdc2f9932
+  Created wheel for oqglib: filename=oqglib-0.1.0-cp310-cp310-linux_x86_64.whl size=1379497 sha256=b4be3992a62a7a5a75373a8d8e8f9c5cb106035eb077a5ca32349c5e566fd855
+  Stored in directory: /tmp/pip-ephem-wheel-cache-eksw7ixu/wheels/59/f5/81/d34cbe0cddfe0a4764296d9a8579eacbe57ff56c0bdc2f9932
 Successfully built oqglib
 Installing collected packages: oqglib
   Attempting uninstall: oqglib

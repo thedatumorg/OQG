@@ -150,7 +150,7 @@ public:
 private:
     template<size_t NumSubspaces, size_t dim>
     struct Impl {
-        gg::MultiNodesOQG<batchSize, numCentroids, NumSubspaces, dim, 8> hnsw;
+        gg::MultiNodesOQG<batchSize, numCentroids, NumSubspaces, dim, 64> hnsw;
 
         Impl(size_t M, size_t efConstruction) : hnsw(efConstruction, M) {}
         Impl() : hnsw(1, 1) {} 

@@ -987,17 +987,15 @@ public:
         return results;
     }
 
-    std::vector<ID<dist_t>> searchKNNPQ16(const void *query, const void *oQuery, const int efSearch,
-        const int k, const int numRefine
+    std::vector<ID<dist_t>> searchKNNPQ16(
+        const void *query, const void *oQuery,
+        const int efSearch, const int k, const int numRefine
     ) {
         MaxHeap<qdist16_t> topCandidates;
         MinHeapFast<ID<qdist16_t>> candidateSet;
 
-        // int ef = std::max(efSearch, k);
-        int ef = efSearch;
-
+        int ef = std::max(efSearch, k);
         assert(numRefine >= k);
-        size_t dim_ = dim;
         traversal = 0;
 
         computeLUT(static_cast<const dist_t*>(query), true);
@@ -1005,29 +1003,31 @@ public:
         id_t curVecID = entryPoint;
         qdist16_t curDist = std::numeric_limits<qdist16_t>::max();
 
-        if(maxLevelElementsCt > 1){
+        // top level init
+        if (maxLevel > 0 && maxLevelElementsCt > 1) {
             alignas(64) qdist16_t dists[64];
             const auto& curEdge = nodes[entryPoint].edges[maxLevel - 1];
             search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, curEdge.neighborsCode, dists);
-            for(int i = 0; i < maxLevelElementsCt; ++i) {
-                if(curDist > dists[i]) {
+            for (int i = 0; i < maxLevelElementsCt; ++i) {
+                if (curDist > dists[i]) {
                     curDist = dists[i];
                     curVecID = curEdge.neighbors[i];
                 }
             }
         }
 
-        for (int level = maxLevel - 2; level > 0; level--) {
+        // greedy descent on levels maxLevel-1 ... 1
+        for (int level = (int)maxLevel - 1; level > 0; --level) {
             bool changed = true;
-            while(changed) {
+            while (changed) {
                 changed = false;
-                const auto& curEdge = nodes[curVecID].edges[level];
+                const auto& curEdge = nodes[curVecID].edges[level - 1];
                 alignas(64) qdist16_t dists[64];
                 search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, curEdge.neighborsCode, dists);
-                for(int i=0;i<batchSize;++i) {
+                for (int i = 0; i < batchSize; ++i) {
                     id_t nextVecID = curEdge.neighbors[i];
                     qdist16_t tempDist = dists[i];
-                    if(tempDist < curDist) {
+                    if (tempDist < curDist) {
                         curDist = tempDist;
                         curVecID = nextVecID;
                         changed = true;
@@ -1036,117 +1036,110 @@ public:
             }
         }
 
-        std::array<id_t, level0NodeBatchSize> curVecIDs;
-        std::copy_n(nodes[curVecID].edges[0].neighbors, level0NodeBatchSize, curVecIDs.begin());
-
         visitedArray.nextGeneration();
         qdist16_t lowerBound = std::numeric_limits<qdist16_t>::max();
-        
-        // topCandidates.emplace(curVecID, lowerBound);
-        // candidateSet.push(ID<qdist16_t>(curVecID, lowerBound));
-        for(int i = 0; i < level0NodeBatchSize; ++i) {
+
+        // 关键：level0 batching 退化时，seed 应该是 curVecID 本身
+        std::array<id_t, level0NodeBatchSize> curVecIDs;
+        curVecIDs[0] = curVecID;
+        for (size_t i = 1; i < level0NodeBatchSize; ++i) {
+            curVecIDs[i] = curVecID;
+        }
+
+        for (int i = 0; i < level0NodeBatchSize; ++i) {
             topCandidates.emplace(curVecIDs[i], lowerBound);
             candidateSet.push(ID<qdist16_t>(curVecIDs[i], lowerBound));
         }
 
-
-        while(!candidateSet.empty()) {
+        while (!candidateSet.empty()) {
             std::array<ID<qdist16_t>, level0NodeBatchSize> curIDs;
             int actualNodeBatchSize = 0;
 
-            while(true) {
-                curIDs[actualNodeBatchSize] = candidateSet.top();
+            while (!candidateSet.empty() && actualNodeBatchSize < level0NodeBatchSize) {
+                auto x = candidateSet.top();
                 candidateSet.pop();
-                if(visitedArray.isVisited(curIDs[actualNodeBatchSize].vecID)) continue;
-                visitedArray.markVisited(curIDs[actualNodeBatchSize].vecID);
-                actualNodeBatchSize++;
-                if(candidateSet.empty() || actualNodeBatchSize == level0NodeBatchSize){
-                    break;
-                }
+                if (visitedArray.isVisited(x.vecID)) continue;
+                visitedArray.markVisited(x.vecID);
+                curIDs[actualNodeBatchSize++] = x;
             }
 
-            if(curIDs[0].dist > lowerBound && topCandidates.size() == ef) {
+            if (actualNodeBatchSize == 0) continue;
+
+            if (curIDs[0].dist > lowerBound && topCandidates.size() == (size_t)ef) {
                 break;
             }
 
-            if constexpr(timing) {
+            if constexpr (timing) {
                 traversal++;
             }
-            
-            if(!candidateSet.empty()){
+
+            if (!candidateSet.empty()) {
                 id_t prefetchID = candidateSet.next_id();
                 mem_prefetch_l2(nodes[prefetchID].level0Edges.neighborsCode, 20);
             }
 
-            code_t neighborsCode[numSubspaces*batchSize];
-            for(int i = 0; i < actualNodeBatchSize; ++i) {
-                id_t curVecID = curIDs[i].vecID;
-                std::copy_n(nodes[curVecID].level0Edges.neighborsCode, numLevel0Edges * numSubspaces, neighborsCode + i*numLevel0Edges*numSubspaces);
+            code_t neighborsCode[numSubspaces * batchSize];
+            for (int i = 0; i < actualNodeBatchSize; ++i) {
+                id_t vid = curIDs[i].vecID;
+                std::copy_n(
+                    nodes[vid].level0Edges.neighborsCode,
+                    numLevel0Edges * numSubspaces,
+                    neighborsCode + i * numLevel0Edges * numSubspaces
+                );
             }
-            std::fill_n(neighborsCode + actualNodeBatchSize*numLevel0Edges*numSubspaces, (batchSize-actualNodeBatchSize*numLevel0Edges)*numSubspaces, 0);
+            std::fill_n(
+                neighborsCode + actualNodeBatchSize * numLevel0Edges * numSubspaces,
+                (batchSize - actualNodeBatchSize * numLevel0Edges) * numSubspaces,
+                0
+            );
 
-            alignas (64) qdist16_t dists[batchSize];
+            alignas(64) qdist16_t dists[batchSize];
             search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, neighborsCode, dists);
-            
-            for(int nodeID = 0; nodeID < actualNodeBatchSize; ++nodeID) {
+
+            for (int nodeID = 0; nodeID < actualNodeBatchSize; ++nodeID) {
                 auto &curEdge = nodes[curIDs[nodeID].vecID].level0Edges;
-                qdist16_t *curDist = dists + nodeID*numLevel0Edges;
-                for(int edgeID = 0; edgeID < numLevel0Edges; ++edgeID) {
-                    qdist16_t nextDist = curDist[edgeID];
+                qdist16_t *curDistPtr = dists + nodeID * numLevel0Edges;
+
+                for (int edgeID = 0; edgeID < numLevel0Edges; ++edgeID) {
+                    qdist16_t nextDist = curDistPtr[edgeID];
                     id_t nextVecID = curEdge.neighbors[edgeID];
-                    if (topCandidates.size() < ef || lowerBound > nextDist) {
-                        // candidateSet.emplace(nextVecID, nextDist);
+
+                    if (topCandidates.size() < (size_t)ef || lowerBound > nextDist) {
                         topCandidates.emplace(nextVecID, nextDist);
-                        // topCandidates.try_push(ID<qdist16_t>(nextVecID, nextDist));
                         candidateSet.push(ID<qdist16_t>(nextVecID, nextDist));
-                        if (topCandidates.size() > ef)
+                        if (topCandidates.size() > (size_t)ef)
                             topCandidates.pop();
                         if (!topCandidates.empty())
                             lowerBound = topCandidates.top().dist;
                     }
                 }
-                
             }
-
         }
-
-        // printf("Final lb is %d\n", int(lowerBound));
 
         std::vector<ID<dist_t>> results;
-        if(efSearch < k) {
-            while(topCandidates.size() > k) topCandidates.pop();
-            while(topCandidates.size() > 0) {
-                const ID<qdist16_t> &curID = topCandidates.top();
-                results.emplace_back(curID.vecID, curID.dist);
-                topCandidates.pop();
-            }
-            for(int i = 0; i < (k-efSearch); ++i) {
-                results.emplace_back(std::numeric_limits<id_t>::max(), 0);
-            }
-        }
-        if(numRefine > k) {
-            while(topCandidates.size() > numRefine) {
+        if (numRefine > k) {
+            while (topCandidates.size() > (size_t)numRefine) {
                 topCandidates.pop();
             }
 
             size_t dim_ = dim;
-            while(topCandidates.size() > 0) {
-                id_t curVecID = topCandidates.top().vecID;
+            while (!topCandidates.empty()) {
+                id_t vid = topCandidates.top().vecID;
                 dist_t curDist = distFunc(
-                    static_cast<const void*>((rawVectors.get()) + curVecID * dim),
+                    static_cast<const void*>(rawVectors.get() + vid * dim),
                     oQuery,
                     &dim_
                 );
-                results.emplace_back(curVecID, curDist);
+                results.emplace_back(vid, curDist);
                 topCandidates.pop();
             }
 
-            std::partial_sort(results.begin(), results.begin()+k, results.end());
+            std::partial_sort(results.begin(), results.begin() + k, results.end());
             results.resize(k);
         } else {
-            while(topCandidates.size() > k) topCandidates.pop();
-            while(topCandidates.size() > 0) {
-                const ID<qdist16_t> &curID = topCandidates.top();
+            while (topCandidates.size() > (size_t)k) topCandidates.pop();
+            while (!topCandidates.empty()) {
+                const auto &curID = topCandidates.top();
                 results.emplace_back(curID.vecID, curID.dist);
                 topCandidates.pop();
             }
@@ -1174,31 +1167,29 @@ public:
         id_t curVecID = entryPoint;
         qdist16_t curDist = std::numeric_limits<qdist16_t>::max();
 
-        if(maxLevelElementsCt > 1){
+        if (maxLevel > 0 && maxLevelElementsCt > 1) {
             alignas(64) qdist16_t dists[64];
-            const auto& curEdge = nodes[entryPoint].edges[maxLevel];
+            const auto& curEdge = nodes[entryPoint].edges[maxLevel - 1];
             search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, curEdge.neighborsCode, dists);
-            size_t numN = this->numNeighbors[maxLevel][entryPoint];
-            for(int i = 0; i < numN; ++i) {
-                if(curDist > dists[i]) {
+            for (int i = 0; i < maxLevelElementsCt; ++i) {
+                if (curDist > dists[i]) {
                     curDist = dists[i];
                     curVecID = curEdge.neighbors[i];
                 }
             }
         }
 
-        for (int level = maxLevel - 1; level > 0; level--) {
+        for (int level = maxLevel - 1; level > 0; --level) {
             bool changed = true;
-            while(changed) {
+            while (changed) {
                 changed = false;
-                const auto& curEdge = nodes[curVecID].edges[level];
+                const auto& curEdge = nodes[curVecID].edges[level - 1];
                 alignas(64) qdist16_t dists[64];
                 search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, curEdge.neighborsCode, dists);
-                size_t numN = this->numNeighbors[level][curVecID];
-                for(int i=0;i<numN;++i) {
+                for (int i = 0; i < batchSize; ++i) {
                     id_t nextVecID = curEdge.neighbors[i];
                     qdist16_t tempDist = dists[i];
-                    if(tempDist < curDist) {
+                    if (tempDist < curDist) {
                         curDist = tempDist;
                         curVecID = nextVecID;
                         changed = true;
@@ -1714,7 +1705,7 @@ public:
         const void *oQuery,
         const int level,                 // 真实level: 0,1,2,...
         const id_t entryPoint,
-        const size_t /*maxElements*/
+        const size_t maxElements
     ) {
         MaxHeap<dist_t> topCandidates;
         MinHeap<dist_t> candidateSet;
@@ -1754,7 +1745,8 @@ public:
 
                 for (size_t edgeID = 0; edgeID < deg; ++edgeID) {
                     const id_t nextVecID = curEdge.neighbors[edgeID];
-                    if ((size_t)nextVecID >= curElements) continue;
+                    // if ((size_t)nextVecID >= curElements) continue;
+                    if ((size_t)nextVecID >= maxElements) continue;
 
                     if (visitedArray.isVisited(nextVecID)) continue;
                     visitedArray.markVisited(nextVecID);
@@ -1785,7 +1777,8 @@ public:
 
                 for (size_t edgeID = 0; edgeID < deg; ++edgeID) {
                     const id_t nextVecID = curEdge.neighbors[edgeID];
-                    if ((size_t)nextVecID >= curElements) continue;
+                    //if ((size_t)nextVecID >= curElements) continue;
+                    if ((size_t)nextVecID >= maxElements) continue;
 
                     if (visitedArray.isVisited(nextVecID)) continue;
                     visitedArray.markVisited(nextVecID);
@@ -1937,7 +1930,7 @@ public:
                         id_t otherNbr = otherEdge.neighbors[j];
 
                         dist_t d = distFunc(
-                            rawVectors.get() + (curVecID * dim),
+                            rawVectors.get() + (otherVid  * dim),
                             rawVectors.get() + (otherNbr * dim),
                             &dim_
                         );
@@ -1998,7 +1991,7 @@ public:
 
                 } else {
 
-                    const void *curRawVec   = rawVectors.get() + (curVecID * dim);
+                    const void *curRawVec   = rawVectors.get() + (otherVid  * dim);
                     const void *otherRawVec = rawVectors.get() + (otherVid * dim);
 
                     dist_t curDist = distFunc(curRawVec, otherRawVec, &dim_);
@@ -2384,7 +2377,7 @@ public:
         // ---------- Connect on levels min(curNodeMaxLevel, oldMaxLevel) .. 0 ----------
         for (int level = (int)std::min(curNodeMaxLevel, oldMaxLevel); level >= 0; --level) {
             MaxHeap<dist_t> topCandidates =
-                searchKNNForAdding(static_cast<const void*>(curVector), level, curVecID, numVectors);
+                searchKNNForAdding(static_cast<const void*>(curVector), level, curVecID, cur_c);
 
             curVecID = mutuallyConnectNewElement(cur_c, topCandidates, (size_t)level);
         }
@@ -2807,11 +2800,11 @@ public:
         std::vector<id_t> maxLevelIDs;
         std::vector<id_t> secondMaxLevelIDs;
         for(int curID = 0; curID < curElements; ++curID) {
-            if(maxLevel == (nodes[curID].edges.size() - 1)) {
+            if(maxLevel == (nodes[curID].edges.size())) {
                 ++maxLevelElementsCt;
                 maxLevelIDs.push_back(curID);
             }
-            if(maxLevel - 1 == (nodes[curID].edges.size() - 1)) {
+            if(maxLevel - 1 == (nodes[curID].edges.size())) {
                 secondMaxLevelIDs.push_back(curID);
             }
         }
@@ -2851,7 +2844,7 @@ public:
         if(maxLevelElementsCt <= batchSize && maxLevelElementsCt != 1) {
 
             for(int curID : maxLevelIDs) {
-                auto &curEdge = nodes[curID].edges[maxLevel];
+                auto &curEdge = nodes[curID].edges[maxLevel - 1];
                 int edgeCt = 0;
                 for(int otherID : maxLevelIDs) {
                     curEdge.neighbors[edgeCt] = otherID;
@@ -2899,41 +2892,53 @@ public:
 
     }
 
-    void loadNeighborsCodes(const uint8_t *pqCodes) {
-        for(id_t curID = 0; curID < curElements; ++curID) {
-            size_t curLevel = nodes[curID].edges.size() - 1;
 
-            if(curLevel == maxLevel) {
-                if(maxLevelElementsCt != 1){
-                    auto &curEdge = nodes[curID].edges[curLevel];
-                    for(id_t nID = 0; nID < numNeighbors[curLevel][curID]; ++nID) {
-                        id_t curNeighborID = curEdge.neighbors[nID];
-                        std::copy_n(
-                            pqCodes + (curNeighborID * numSubspaces),
-                            numSubspaces,
-                            curEdge.neighborsCode + (nID * numSubspaces)
-                        );
-                    }
-                    transpose(batchSize, numSubspaces, curEdge.neighborsCode);
-                }
-                curLevel--;
-            }
-            for(int level = int(curLevel); level >= 0; level--){
-                auto &curEdge = nodes[curID].edges[level];
-                for(id_t nID = 0; nID < batchSize; ++nID) {
-                    id_t curNeighborID = curEdge.neighbors[nID];
+    void loadNeighborsCodes(const uint8_t *pqCodes) {
+        for (id_t curID = 0; curID < curElements; ++curID) {
+            const size_t nodeMaxLevel = nodes[curID].edges.size(); // 真实最高层
+
+            // 1) 先装 level 0
+            {
+                auto &curEdge = nodes[curID].level0Edges;
+                const size_t deg = numNeighbors[0][curID];
+                for (size_t nID = 0; nID < deg; ++nID) {
+                    id_t nbr = curEdge.neighbors[nID];
                     std::copy_n(
-                        pqCodes + (curNeighborID * numSubspaces),
+                        pqCodes + nbr * numSubspaces,
                         numSubspaces,
-                        curEdge.neighborsCode + (nID * numSubspaces)
+                        curEdge.neighborsCode + nID * numSubspaces
                     );
+                }
+                // 如果后面 SIMD 假设固定长度，剩余部分最好补 0
+                for (size_t nID = deg; nID < numLevel0Edges; ++nID) {
+                    std::fill_n(curEdge.neighborsCode + nID * numSubspaces,
+                                numSubspaces, 0);
+                }
+                transpose(numLevel0Edges, numSubspaces, curEdge.neighborsCode);
+            }
+
+            // 2) 再装 level 1..nodeMaxLevel
+            for (size_t level = 1; level <= nodeMaxLevel; ++level) {
+                auto &curEdge = nodes[curID].edges[level - 1];
+                const size_t deg = numNeighbors[level][curID];
+
+                for (size_t nID = 0; nID < deg; ++nID) {
+                    id_t nbr = curEdge.neighbors[nID];
+                    std::copy_n(
+                        pqCodes + nbr * numSubspaces,
+                        numSubspaces,
+                        curEdge.neighborsCode + nID * numSubspaces
+                    );
+                }
+                for (size_t nID = deg; nID < batchSize; ++nID) {
+                    std::fill_n(curEdge.neighborsCode + nID * numSubspaces,
+                                numSubspaces, 0);
                 }
                 transpose(batchSize, numSubspaces, curEdge.neighborsCode);
             }
         }
         puts("All nodes' neighbors codes are loaded");
     }
-
 };
 
 
