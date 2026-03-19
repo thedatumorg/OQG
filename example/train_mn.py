@@ -296,7 +296,7 @@ def append_row(csv_path: str, row: dict):
 
 
 CONFIG = {
-    "m": 32,
+    "m": 64,
     "ef_construction": 600,
 
     "pq_dir":  "./index/cb", # dir path for PQ codebook
