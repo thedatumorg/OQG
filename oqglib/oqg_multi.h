@@ -1950,39 +1950,39 @@ public:
             topCandidates.pop();
         }
 
-        // while (queueClosest.size()) {
-        //     if (returnList.size() >= M)
-        //         break;
-        //     ID<dist_t> curID = queueClosest.top();
-        //     dist_t curDist = curID.dist;
-        //     queueClosest.pop();
-        //     bool good = true;
-
-        //     // for input new small node q, we have selected some candidates for its neighbors
-        //     // for current candidate c, if there is a candidate o that is selected before and $dist(c, o) < dist(c, q)$"
-        //     // then we skip this candidate c, otherwise select it
-        //     size_t dim_ = dim;
-        //     for (const ID<dist_t> otherID : returnList) {
-        //         const void *curRawVec = static_cast<const void*>(rawVectors.get() + (curID.vecID * dim));
-        //         const void *otherRawVec = static_cast<const void*>(rawVectors.get() + (otherID.vecID * dim));
-        //         dist_t otherDist = distFunc(curRawVec, otherRawVec, &dim_);
-        //         if (otherDist < curDist) {
-        //             good = false;
-        //             break;
-        //         }
-        //     }
-        //     if (good) {
-        //         returnList.push_back(curID);
-        //     }
-        // }
-
-        int curM = M;
-        while (queueClosest.size() > 0 && curM) {
+        while (queueClosest.size()) {
+            if (returnList.size() >= M)
+                break;
             ID<dist_t> curID = queueClosest.top();
+            dist_t curDist = curID.dist;
             queueClosest.pop();
-            returnList.push_back(curID);
-            curM--;
+            bool good = true;
+
+            // for input new small node q, we have selected some candidates for its neighbors
+            // for current candidate c, if there is a candidate o that is selected before and $dist(c, o) < dist(c, q)$"
+            // then we skip this candidate c, otherwise select it
+            size_t dim_ = dim;
+            for (const ID<dist_t> otherID : returnList) {
+                const void *curRawVec = static_cast<const void*>(rawVectors.get() + (curID.vecID * dim));
+                const void *otherRawVec = static_cast<const void*>(rawVectors.get() + (otherID.vecID * dim));
+                dist_t otherDist = distFunc(curRawVec, otherRawVec, &dim_);
+                if (otherDist < curDist) {
+                    good = false;
+                    break;
+                }
+            }
+            if (good) {
+                returnList.push_back(curID);
+            }
         }
+
+        // int curM = M;
+        // while (queueClosest.size() > 0 && curM) {
+        //     ID<dist_t> curID = queueClosest.top();
+        //     queueClosest.pop();
+        //     returnList.push_back(curID);
+        //     curM--;
+        // }
         for (const ID<dist_t> curID : returnList) {
             topCandidates.push(curID);
         }

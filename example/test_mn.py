@@ -10,7 +10,7 @@ from dataset import get_datasets_config, read_vecs
 from dataset_config import suggested_subspaces, pqopq, sms
 import gc, time
 
-
+EDGE_NUM = 16
 repeat = 10
 assert repeat >= 5, "at least 5 to get stable performance"
 
@@ -206,7 +206,6 @@ def main():
     out_csv = cfg["out_csv"]
     
     results = []
-    out_csv = f"test_k{topk}.csv"
     with ProcessPoolExecutor(max_workers=cfg["max_workers"]) as ex:
         fut2ds = {
             ex.submit(test_one_dataset, ds, cfg, efSList): ds for ds in DATASETS
