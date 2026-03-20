@@ -2,7 +2,7 @@ Processing ./.
   Preparing metadata (pyproject.toml): started
   Preparing metadata (pyproject.toml): finished with status 'done'
 Requirement already satisfied: numpy in /home/cc/anaconda3/envs/oqg/lib/python3.10/site-packages (from oqglib==0.1.0) (1.26.4)
-Requirement already satisfied: faiss-cpu in /home/cc/anaconda3/envs/oqg/lib/python3.10/site-packages (from oqglib==0.1.0) (1.13.2)
+Requirement already satisfied: faiss-cpu in /home/cc/anaconda3/envs/oqg/lib/python3.10/site-packages (from oqglib==0.1.0) (1.13.1)
 Requirement already satisfied: packaging in /home/cc/anaconda3/envs/oqg/lib/python3.10/site-packages (from faiss-cpu->oqglib==0.1.0) (26.0)
 Building wheels for collected packages: oqglib
   Building wheel for oqglib (pyproject.toml): started

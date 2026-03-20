@@ -84,7 +84,7 @@ def test_one_dataset(dataset: str, cfg: dict, eList: list[float]) -> dict:
 
 
     pq_path        = f"{pq_dir}/{dataset}_8x{num_subspaces}_{preprocess}.npz"
-    index_path     = f"{index_dir}/{dataset}_{m}_8x{num_subspaces}_{efC}.mnggindex"
+    index_path     = f"{index_dir}/{dataset}_{m}_8x{num_subspaces}_{efC}_{EDGE_NUM}.mnggindex"
 
 
     if not os.path.exists(pq_path):
@@ -182,7 +182,7 @@ CONFIG = {
     "pq_dir":  "./index/cb", # dir path for PQ codebook
     "index_dir": "./index/GG", # dir path for graph index
 
-    "out_csv": f"test_k{topk}.csv",
+    "out_csv": f"test_k{topk}_edeg{EDGE_NUM}.csv",
 
     "max_workers": 1,
 }
@@ -198,8 +198,8 @@ args = parser.parse_args()
 
 DATASETS = get_datasets_config([args.ds], mod=None).keys()
 
-#efSList = [100, 110, 130, 135, 140, 145, 150, 170, 190, 200, 250, 300, 400, 500, 600, 700, 800, 1000, 1200, 1400, 1600]
-efSList = [150]
+efSList = [100, 110, 130, 135, 140, 145, 150, 170, 190, 200, 250, 300, 400, 500, 600, 700, 800, 1000, 1200, 1400, 1600]
+#efSList = [300]
 
 def main():
     cfg = deepcopy(CONFIG)

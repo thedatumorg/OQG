@@ -13,6 +13,7 @@ import faiss
 
 RETRAIN = True
 PQ_RETRAIN = False
+EDGE_NUM = 16
 
 def read_ivecs(fname: str) -> np.ndarray:
     a = np.fromfile(fname, dtype="int32")
@@ -231,7 +232,7 @@ def train_one_dataset(dataset: str, conf: dict, cfg: dict) -> dict:
 
 
     pq_path        = f"{pq_dir}/{dataset}_8x{num_subspaces}_{preprocess}.npz"
-    index_path     = f"{index_dir}/{dataset}_{m}_8x{num_subspaces}_{efC}.mnggindex"
+    index_path     = f"{index_dir}/{dataset}_{m}_8x{num_subspaces}_{efC}_{EDGE_NUM}.mnggindex"
     #pq_index_path = f"{pq_dir}/{dataset}_8x{num_subspaces}_{preprocess}.pqindex"
     pq_index_path = None
 
@@ -302,7 +303,7 @@ CONFIG = {
     "pq_dir":  "./index/cb", # dir path for PQ codebook
     "index_dir": "./index/GG", # dir path for graph index
 
-    "out_csv": "train.csv",
+    "out_csv": f"train_edge{EDGE_NUM}.csv",
 
     "max_workers": 1,
 }
