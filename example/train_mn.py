@@ -317,6 +317,7 @@ parser.add_argument("--ds", type=str, required=True, help="ds")
 args = parser.parse_args()
 
 confs = get_datasets_config([args.ds], mod=None)
+print(confs)
 
 def main():
     out_csv = CONFIG["out_csv"]

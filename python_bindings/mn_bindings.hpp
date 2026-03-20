@@ -146,11 +146,12 @@ public:
     using id_t   = unsigned int;
     constexpr static size_t numCentroids = 256;
     constexpr static size_t batchSize    = 64;
+    constexpr static size_t numLevel0Edges = 16;
 
 private:
     template<size_t NumSubspaces, size_t dim>
     struct Impl {
-        gg::MultiNodesOQG<batchSize, numCentroids, NumSubspaces, dim, 64> hnsw;
+        gg::MultiNodesOQG<batchSize, numCentroids, NumSubspaces, dim, numLevel0Edges> hnsw;
 
         Impl(size_t M, size_t efConstruction) : hnsw(efConstruction, M) {}
         Impl() : hnsw(1, 1) {} 

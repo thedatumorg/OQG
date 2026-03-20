@@ -199,7 +199,7 @@ args = parser.parse_args()
 DATASETS = get_datasets_config([args.ds], mod=None).keys()
 
 #efSList = [100, 110, 130, 135, 140, 145, 150, 170, 190, 200, 250, 300, 400, 500, 600, 700, 800, 1000, 1200, 1400, 1600]
-efSList = [100]
+efSList = [150]
 
 def main():
     cfg = deepcopy(CONFIG)

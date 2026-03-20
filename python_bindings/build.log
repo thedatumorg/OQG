@@ -6,14 +6,3 @@ Requirement already satisfied: faiss-cpu in /home/cc/anaconda3/envs/oqg/lib/pyth
 Requirement already satisfied: packaging in /home/cc/anaconda3/envs/oqg/lib/python3.10/site-packages (from faiss-cpu->oqglib==0.1.0) (26.0)
 Building wheels for collected packages: oqglib
   Building wheel for oqglib (pyproject.toml): started
-  Building wheel for oqglib (pyproject.toml): still running...
-  Building wheel for oqglib (pyproject.toml): finished with status 'done'
-  Created wheel for oqglib: filename=oqglib-0.1.0-cp310-cp310-linux_x86_64.whl size=1379497 sha256=b4be3992a62a7a5a75373a8d8e8f9c5cb106035eb077a5ca32349c5e566fd855
-  Stored in directory: /tmp/pip-ephem-wheel-cache-eksw7ixu/wheels/59/f5/81/d34cbe0cddfe0a4764296d9a8579eacbe57ff56c0bdc2f9932
-Successfully built oqglib
-Installing collected packages: oqglib
-  Attempting uninstall: oqglib
-    Found existing installation: oqglib 0.1.0
-    Uninstalling oqglib-0.1.0:
-      Successfully uninstalled oqglib-0.1.0
-Successfully installed oqglib-0.1.0

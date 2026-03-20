@@ -1078,20 +1078,18 @@ public:
                 mem_prefetch_l2(nodes[prefetchID].level0Edges.neighborsCode, 20);
             }
 
-            code_t neighborsCode[numSubspaces * batchSize];
-            for (int i = 0; i < actualNodeBatchSize; ++i) {
-                id_t vid = curIDs[i].vecID;
-                std::copy_n(
-                    nodes[vid].level0Edges.neighborsCode,
-                    numLevel0Edges * numSubspaces,
-                    neighborsCode + i * numLevel0Edges * numSubspaces
-                );
+            alignas(64) code_t neighborsCode[numSubspaces * batchSize];
+            std::fill_n(neighborsCode, numSubspaces * batchSize, 0);
+            for (size_t s = 0; s < numSubspaces; ++s) {
+                code_t* dst = neighborsCode + s * batchSize;
+
+                for (int nodeID = 0; nodeID < actualNodeBatchSize; ++nodeID) {
+                    id_t vid = curIDs[nodeID].vecID;
+                    const code_t* src = nodes[vid].level0Edges.neighborsCode + s * numLevel0Edges;
+
+                    std::copy_n(src, numLevel0Edges, dst + nodeID * numLevel0Edges);
+                }
             }
-            std::fill_n(
-                neighborsCode + actualNodeBatchSize * numLevel0Edges * numSubspaces,
-                (batchSize - actualNodeBatchSize * numLevel0Edges) * numSubspaces,
-                0
-            );
 
             alignas(64) qdist16_t dists[batchSize];
             search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, neighborsCode, dists);
@@ -1991,7 +1989,7 @@ public:
 
                 } else {
 
-                    const void *curRawVec   = rawVectors.get() + (otherVid  * dim);
+                    const void *curRawVec   = rawVectors.get() + (curVecID   * dim);
                     const void *otherRawVec = rawVectors.get() + (otherVid * dim);
 
                     dist_t curDist = distFunc(curRawVec, otherRawVec, &dim_);
@@ -2004,7 +2002,7 @@ public:
                         id_t otherNbr = otherEdge.neighbors[j];
 
                         dist_t d = distFunc(
-                            rawVectors.get() + (curVecID * dim),
+                            rawVectors.get() + (otherVid * dim),
                             rawVectors.get() + (otherNbr * dim),
                             &dim_
                         );

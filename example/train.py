@@ -238,7 +238,8 @@ def train_one_dataset(dataset: str, conf: dict, cfg: dict) -> dict:
         return None
 
     t0 = time.perf_counter()
-    trainPQ(base, pq_index_path, pq_path, use_opq, num_subspaces)
+    if not RETRAIN and not os.path.exist(pq_index_path):
+        trainPQ(base, pq_index_path, pq_path, use_opq, num_subspaces)
     pq_time = time.perf_counter() - t0
     t0 = time.perf_counter()
 
@@ -294,7 +295,7 @@ def append_row(csv_path: str, row: dict):
 
 
 CONFIG = {
-    "m": 32,
+    "m": 64,
     "ef_construction": 600,
 
     "pq_dir":  "./index/cb", # dir path for PQ codebook
