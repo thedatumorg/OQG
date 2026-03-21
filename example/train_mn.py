@@ -13,7 +13,7 @@ import faiss
 
 RETRAIN = True
 PQ_RETRAIN = True
-EDGE_NUM = 16
+EDGE_NUM = 8
 
 def read_ivecs(fname: str) -> np.ndarray:
     a = np.fromfile(fname, dtype="int32")
@@ -303,7 +303,7 @@ CONFIG = {
     "pq_dir":  "./index/cb", # dir path for PQ codebook
     "index_dir": "./index/GG", # dir path for graph index
 
-    "out_csv": f"train_edge{EDGE_NUM}.csv",
+    "out_csv": f"train_edge{EDGE_NUM}_nonms.csv",
 
     "max_workers": 1,
 }

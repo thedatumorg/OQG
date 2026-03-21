@@ -17,6 +17,6 @@ ALL_DS=(
 
 for ds in "${ALL_DS[@]}"; do
   echo "Running dataset: $ds"
-  taskset -c 0-127 python train_mn.py --ds "$ds"
+  #taskset -c 0-127 python train_mn.py --ds "$ds"
   python test_mn.py --ds "$ds"
 done

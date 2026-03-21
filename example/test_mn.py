@@ -10,7 +10,7 @@ from dataset import get_datasets_config, read_vecs
 from dataset_config import suggested_subspaces, pqopq, sms
 import gc, time
 
-EDGE_NUM = 16
+EDGE_NUM = 8
 repeat = 10
 assert repeat >= 5, "at least 5 to get stable performance"
 
@@ -182,7 +182,7 @@ CONFIG = {
     "pq_dir":  "./index/cb", # dir path for PQ codebook
     "index_dir": "./index/GG", # dir path for graph index
 
-    "out_csv": f"test_k{topk}_edeg{EDGE_NUM}.csv",
+    "out_csv": f"test_k{topk}_edeg{EDGE_NUM}_nonms.csv",
 
     "max_workers": 1,
 }

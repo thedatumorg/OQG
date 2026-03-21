@@ -912,17 +912,9 @@ public:
         visitedArray.nextGeneration();
         qdist_t lowerBound = std::numeric_limits<qdist_t>::max();
 
-        // 和 PQ16 一样：level0 batching 退化时，seed 应该是 curVecID 本身
-        // std::array<id_t, level0NodeBatchSize> curVecIDs;
-        // curVecIDs[0] = curVecID;
-        // for (size_t i = 1; i < level0NodeBatchSize; ++i) {
-        //     curVecIDs[i] = curVecID;
-        // }
+        std::array<id_t, level0NodeBatchSize> curVecIDs;
 
-        // for (int i = 0; i < level0NodeBatchSize; ++i) {
-        //     topCandidates.emplace(curVecIDs[i], lowerBound);
-        //     candidateSet.emplace(curVecIDs[i], lowerBound);
-        // }
+#ifdef MULTI_START
 
         // --- Opt ----
         std::array<id_t, level0NodeBatchSize> curVecIDs;
@@ -970,7 +962,17 @@ public:
             candidateSet.push(ID<qdist_t>(curVecIDs[i], lowerBound));
         }
         // --- Opt ----
+#else
+        curVecIDs[0] = curVecID;
+        for (size_t i = 1; i < level0NodeBatchSize; ++i) {
+            curVecIDs[i] = curVecID;
+        }
 
+        for (int i = 0; i < level0NodeBatchSize; ++i) {
+            topCandidates.emplace(curVecIDs[i], lowerBound);
+            candidateSet.emplace(curVecIDs[i], lowerBound);
+        }
+#endif
 
         while (!candidateSet.empty()) {
             std::array<ID<qdist_t>, level0NodeBatchSize> curIDs;
@@ -1123,14 +1125,11 @@ public:
         qdist16_t lowerBound = std::numeric_limits<qdist16_t>::max();
 
         // 关键：level0 batching 退化时，seed 应该是 curVecID 本身
-        // std::array<id_t, level0NodeBatchSize> curVecIDs;
-        // curVecIDs[0] = curVecID;
-        // for (size_t i = 1; i < level0NodeBatchSize; ++i) {
-        //     curVecIDs[i] = curVecID;
-        // }
+        std::array<id_t, level0NodeBatchSize> curVecIDs;
+
+#ifdef MULTI_START
 
         // --- Opt ----
-        std::array<id_t, level0NodeBatchSize> curVecIDs;
         size_t seedCount = 0;
 
         // 默认先放当前 greedy 到的入口
@@ -1175,11 +1174,17 @@ public:
             candidateSet.push(ID<qdist16_t>(curVecIDs[i], lowerBound));
         }
         // --- Opt ----
+#else
 
-        // for (int i = 0; i < level0NodeBatchSize; ++i) {
-        //     topCandidates.emplace(curVecIDs[i], lowerBound);
-        //     candidateSet.push(ID<qdist16_t>(curVecIDs[i], lowerBound));
-        // }
+        curVecIDs[0] = curVecID;
+        for (size_t i = 1; i < level0NodeBatchSize; ++i) {
+            curVecIDs[i] = curVecID;
+        }
+        for (int i = 0; i < level0NodeBatchSize; ++i) {
+            topCandidates.emplace(curVecIDs[i], lowerBound);
+            candidateSet.push(ID<qdist16_t>(curVecIDs[i], lowerBound));
+        }
+#endif
 
         while (!candidateSet.empty()) {
             std::array<ID<qdist16_t>, level0NodeBatchSize> curIDs;
