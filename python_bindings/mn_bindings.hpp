@@ -15,7 +15,7 @@
 #include <cstddef>
 #include "oqg_multi.h"
 
-#definition MULTI_START
+
 
 namespace py = pybind11;
 using namespace pybind11::literals;  // needed to bring in _a literal

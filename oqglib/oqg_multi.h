@@ -19,6 +19,7 @@
 #include "distance.h"
 #include "oqg.h"
 
+#define MULTI_START
 
 namespace gg {
 
@@ -917,7 +918,6 @@ public:
 #ifdef MULTI_START
 
         // --- Opt ----
-        std::array<id_t, level0NodeBatchSize> curVecIDs;
         size_t seedCount = 0;
 
         // 默认先放当前 greedy 到的入口

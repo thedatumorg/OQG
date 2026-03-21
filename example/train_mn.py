@@ -12,7 +12,7 @@ import gc, time
 import faiss
 
 RETRAIN = True
-PQ_RETRAIN = True
+PQ_RETRAIN = False
 EDGE_NUM = 8
 
 def read_ivecs(fname: str) -> np.ndarray:

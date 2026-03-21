@@ -15,8 +15,27 @@ ALL_DS=(
 #   python test.py --ds "$ds"
 # done
 
+# for ds in "${ALL_DS[@]}"; do
+#   echo "Running dataset: $ds"
+#   taskset -c 0-127 python train_mn.py --ds "$ds"
+#   python test_mn.py --ds "$ds"
+# done
+
 for ds in "${ALL_DS[@]}"; do
   echo "Running dataset: $ds"
-  #taskset -c 0-127 python train_mn.py --ds "$ds"
+
+  while true; do
+    taskset -c 0-127 python train_mn.py --ds "$ds"
+    status=$?
+
+    if [ $status -eq 0 ]; then
+      echo "Train succeeded for $ds"
+      break
+    else
+      echo "Train failed (exit code $status), retrying..."
+      sleep 1
+    fi
+  done
+
   python test_mn.py --ds "$ds"
 done
