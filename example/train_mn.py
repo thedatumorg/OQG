@@ -13,7 +13,7 @@ import faiss
 
 RETRAIN = True
 PQ_RETRAIN = False
-EDGE_NUM = 8
+EDGE_NUM = 21
 
 def read_ivecs(fname: str) -> np.ndarray:
     a = np.fromfile(fname, dtype="int32")
