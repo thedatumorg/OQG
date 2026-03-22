@@ -572,12 +572,12 @@ public:
 
         minmax_finite_avx512_float<numRows * numCols>(lut, qmin, qmax);
 
-        // if ((!(qmax > qmin) || (qmax > qmin * 65536))) {
-        //     quantize16LUT_saturated();
-        //     // quantize16LUT_mean();
-        //     // std::fill(q16LUT, q16LUT + numRows * numCols, static_cast<qdist_t>(128));
-        //     return;
-        // }
+        if ((!(qmax > qmin) || (qmax > qmin * 65536))) {
+            quantize16LUT_saturated();
+            // quantize16LUT_mean();
+            // std::fill(q16LUT, q16LUT + numRows * numCols, static_cast<qdist_t>(128));
+            return;
+        }
 
         dist_t a = std::max(std::abs(qmin), std::abs(qmax));
         if (!std::isfinite((double)a) || a <= dist_t(0)) a = dist_t(1);
