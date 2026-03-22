@@ -21,6 +21,12 @@ ALL_DS=(
 #   python test_mn.py --ds "$ds"
 # done
 
+
+ALL_DS=(
+  space1V
+)
+
+
 for ds in "${ALL_DS[@]}"; do
   echo "Running dataset: $ds"
 

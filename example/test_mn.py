@@ -182,7 +182,7 @@ CONFIG = {
     "pq_dir":  "./index/cb", # dir path for PQ codebook
     "index_dir": "./index/GG", # dir path for graph index
 
-    "out_csv": f"test_k{topk}_edeg{EDGE_NUM}.csv",
+    "out_csv": f"test_k{topk}_edge{EDGE_NUM}.csv",
 
     "max_workers": 1,
 }
@@ -198,9 +198,9 @@ args = parser.parse_args()
 
 DATASETS = get_datasets_config([args.ds], mod=None).keys()
 
-#efSList = [100, 110, 130, 135, 140, 145, 150, 170, 190, 200, 250, 300, 400, 500, 600, 700, 800, 1000, 1200, 1400, 1600]
+efSList = [100, 110, 130, 135, 140, 145, 150, 170, 190, 200, 250, 300, 400, 500, 600, 700, 800, 1000, 1200, 1400, 1600]
 #efSList = [300]
-efSList = [2000, 3000, 4000, 5000]
+#efSList = [2000, 3000, 4000, 5000]
 
 def main():
     cfg = deepcopy(CONFIG)

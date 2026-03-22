@@ -19,7 +19,7 @@
 #include "distance.h"
 #include "oqg.h"
 
-// #define MULTI_START
+#define MULTI_START
 
 namespace gg {
 

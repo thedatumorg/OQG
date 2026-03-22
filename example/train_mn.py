@@ -303,7 +303,7 @@ CONFIG = {
     "pq_dir":  "./index/cb", # dir path for PQ codebook
     "index_dir": "./index/GG", # dir path for graph index
 
-    "out_csv": f"train_edge{EDGE_NUM}_nonms.csv",
+    "out_csv": f"train_edge{EDGE_NUM}.csv",
 
     "max_workers": 1,
 }
