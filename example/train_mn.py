@@ -12,8 +12,8 @@ import gc, time
 import faiss
 
 RETRAIN = True
-PQ_RETRAIN = False
-EDGE_NUM = 21
+PQ_RETRAIN = True
+EDGE_NUM = 16
 
 def read_ivecs(fname: str) -> np.ndarray:
     a = np.fromfile(fname, dtype="int32")
@@ -140,10 +140,11 @@ def trainPQ(
         if verbose:
             print("Step 1: Train OPQ rotation (on train_base)")
         opq = faiss.OPQMatrix(dim, num_subspaces)
+        #opq.verbose=True
         # Optional knobs:
-        # opq.niter = 30
-        # opq.niter_pq = 10
-        # opq.niter_pq_0 = 50
+        # opq.niter = 10
+        # opq.niter_pq = 2
+        # opq.niter_pq_0 = 8
         opq.train(train_base)
 
         if verbose:

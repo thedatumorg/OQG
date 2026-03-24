@@ -10,7 +10,8 @@ conda create -n oqg -c conda-forge python=3.10
 conda activate oqg
 conda install -c conda-forge openblas  
 pip install cmake==3.28.3
-conda install -c pytorch/label/nightly faiss-cpu  
+# conda install -c pytorch/label/nightly faiss-cpu  
+conda install -c pytorch -c conda-forge faiss-cpu=1.13.2       
 pip install pybind11==3.0.1
 pip install tqdm==4.67.1
 

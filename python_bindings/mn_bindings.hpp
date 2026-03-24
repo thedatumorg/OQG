@@ -148,7 +148,7 @@ public:
     using id_t   = unsigned int;
     constexpr static size_t numCentroids = 256;
     constexpr static size_t batchSize    = 64;
-    constexpr static size_t numLevel0Edges = 21;
+    constexpr static size_t numLevel0Edges = 16;
 
 private:
     template<size_t NumSubspaces, size_t dim>

@@ -135,11 +135,8 @@ setup(
     name='oqglib',
     version=__version__,
     description='oqglib',
-    author='Xiao Luo',
-    url='https://github.com/TheDatumOrg/OQG',
     long_description="""oqglib""",
     ext_modules=ext_modules,
-    install_requires=['numpy', 'faiss-cpu'],
     cmdclass={'build_ext': BuildExt},
     zip_safe=False,
 )

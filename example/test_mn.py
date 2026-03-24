@@ -10,9 +10,9 @@ from dataset import get_datasets_config, read_vecs
 from dataset_config import suggested_subspaces, pqopq, sms
 import gc, time
 
-EDGE_NUM = 21
-repeat = 10
-assert repeat >= 5, "at least 5 to get stable performance"
+EDGE_NUM = 16
+repeat = 1
+#assert repeat >= 5, "at least 5 to get stable performance"
 
 def get_max_resident_memory_gb() -> float:
     with open("/proc/self/status", "r") as f:
@@ -198,8 +198,8 @@ args = parser.parse_args()
 
 DATASETS = get_datasets_config([args.ds], mod=None).keys()
 
-efSList = [100, 110, 130, 135, 140, 145, 150, 170, 190, 200, 250, 300, 400, 500, 600, 700, 800, 1000, 1200, 1400, 1600]
-#efSList = [300]
+#efSList = [100, 110, 130, 135, 140, 145, 150, 170, 190, 200, 250, 300, 400, 500, 600, 700, 800, 1000, 1200, 1400, 1600]
+efSList = [300]
 #efSList = [2000, 3000, 4000, 5000]
 
 def main():
