@@ -879,9 +879,9 @@ public:
 
         // top level init
         if (maxLevel > 0 && maxLevelElementsCt > 1) {
-            alignas(64) qdist_t dists[64];
+            alignas(64) qdist_t dists[batchSize];
             const auto& curEdge = nodes[entryPoint].edges[maxLevel - 1];
-            search8BitAVX512<numSubspaces, true>(q8LUTr, curEdge.neighborsCode, dists);
+            search8BitAVX512<numSubspaces, true, batchSize>(q8LUTr, curEdge.neighborsCode, dists);
             for (int i = 0; i < maxLevelElementsCt; ++i) {
                 if (curDist > dists[i]) {
                     curDist = dists[i];
@@ -896,8 +896,8 @@ public:
             while (changed) {
                 changed = false;
                 const auto& curEdge = nodes[curVecID].edges[level - 1];
-                alignas(64) qdist_t dists[64];
-                search8BitAVX512<numSubspaces, true>(q8LUTr, curEdge.neighborsCode, dists);
+                alignas(64) qdist_t dists[batchSize];
+                search8BitAVX512<numSubspaces, true, batchSize>(q8LUTr, curEdge.neighborsCode, dists);
                 for (int i = 0; i < batchSize; ++i) {
                     id_t nextVecID = curEdge.neighbors[i];
                     qdist_t tempDist = dists[i];
@@ -927,7 +927,7 @@ public:
         if (maxLevel >= 1 && !nodes[curVecID].edges.empty()) {
             const auto& lastEdge = nodes[curVecID].edges[0];  // 真实 level 1
             alignas(64) qdist_t dists[batchSize];
-            search8BitAVX512<numSubspaces, true>(q8LUTr, lastEdge.neighborsCode, dists);
+            search8BitAVX512<numSubspaces, true, batchSize>(q8LUTr, lastEdge.neighborsCode, dists);
 
             std::vector<std::pair<qdist_t, id_t>> candidates;
             candidates.reserve(batchSize + 1);
@@ -996,24 +996,31 @@ public:
                 traversal++;
             }
 
-            // 把多个 level0 block 重新按 subspace-major 拼成 batchSize 宽
-            alignas(64) code_t neighborsCode[numSubspaces * batchSize];
-            std::fill_n(neighborsCode, numSubspaces * batchSize, 0);
-
-            for (size_t s = 0; s < numSubspaces; ++s) {
-                code_t* dst = neighborsCode + s * batchSize;
-
-                for (int nodeID = 0; nodeID < actualNodeBatchSize; ++nodeID) {
-                    id_t vid = curIDs[nodeID].vecID;
-                    const code_t* src =
-                        nodes[vid].level0Edges.neighborsCode + s * numLevel0Edges;
-
-                    std::copy_n(src, numLevel0Edges, dst + nodeID * numLevel0Edges);
-                }
-            }
-
             alignas(64) qdist_t dists[batchSize];
-            search8BitAVX512<numSubspaces, true>(q8LUTr, neighborsCode, dists);
+
+            if constexpr (level0NodeBatchSize == 1) {
+                // numLevel0Edges == batchSize（no-CA 消融）：单节点已占满整批且布局一致，无需拼接拷贝
+                search8BitAVX512<numSubspaces, true, batchSize>(
+                    q8LUTr, nodes[curIDs[0].vecID].level0Edges.neighborsCode, dists);
+            } else {
+                // 把多个 level0 block 重新按 subspace-major 拼成 batchSize 宽
+                alignas(64) code_t neighborsCode[numSubspaces * batchSize];
+                std::fill_n(neighborsCode, numSubspaces * batchSize, 0);
+
+                for (size_t s = 0; s < numSubspaces; ++s) {
+                    code_t* dst = neighborsCode + s * batchSize;
+
+                    for (int nodeID = 0; nodeID < actualNodeBatchSize; ++nodeID) {
+                        id_t vid = curIDs[nodeID].vecID;
+                        const code_t* src =
+                            nodes[vid].level0Edges.neighborsCode + s * numLevel0Edges;
+
+                        std::copy_n(src, numLevel0Edges, dst + nodeID * numLevel0Edges);
+                    }
+                }
+
+                search8BitAVX512<numSubspaces, true, batchSize>(q8LUTr, neighborsCode, dists);
+            }
 
             for (int nodeID = 0; nodeID < actualNodeBatchSize; ++nodeID) {
                 auto &curEdge = nodes[curIDs[nodeID].vecID].level0Edges;
@@ -1090,9 +1097,9 @@ public:
 
         // top level init
         if (maxLevel > 0 && maxLevelElementsCt > 1) {
-            alignas(64) qdist16_t dists[64];
+            alignas(64) qdist16_t dists[batchSize];
             const auto& curEdge = nodes[entryPoint].edges[maxLevel - 1];
-            search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, curEdge.neighborsCode, dists);
+            search8BitAVX512_u16sum<numSubspaces, timing, batchSize>(q16LUTr, curEdge.neighborsCode, dists);
             for (int i = 0; i < maxLevelElementsCt; ++i) {
                 if (curDist > dists[i]) {
                     curDist = dists[i];
@@ -1107,8 +1114,8 @@ public:
             while (changed) {
                 changed = false;
                 const auto& curEdge = nodes[curVecID].edges[level - 1];
-                alignas(64) qdist16_t dists[64];
-                search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, curEdge.neighborsCode, dists);
+                alignas(64) qdist16_t dists[batchSize];
+                search8BitAVX512_u16sum<numSubspaces, timing, batchSize>(q16LUTr, curEdge.neighborsCode, dists);
                 for (int i = 0; i < batchSize; ++i) {
                     id_t nextVecID = curEdge.neighbors[i];
                     qdist16_t tempDist = dists[i];
@@ -1139,7 +1146,7 @@ public:
         if (maxLevel >= 1 && !nodes[curVecID].edges.empty()) {
             const auto& lastEdge = nodes[curVecID].edges[0];  // 真实 level 1
             alignas(64) qdist16_t dists[batchSize];
-            search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, lastEdge.neighborsCode, dists);
+            search8BitAVX512_u16sum<numSubspaces, timing, batchSize>(q16LUTr, lastEdge.neighborsCode, dists);
 
             std::vector<std::pair<qdist16_t, id_t>> candidates;
             candidates.reserve(batchSize + 1);
@@ -1213,21 +1220,28 @@ public:
                 mem_prefetch_l2(nodes[prefetchID].level0Edges.neighborsCode, 20);
             }
 
-            alignas(64) code_t neighborsCode[numSubspaces * batchSize];
-            std::fill_n(neighborsCode, numSubspaces * batchSize, 0);
-            for (size_t s = 0; s < numSubspaces; ++s) {
-                code_t* dst = neighborsCode + s * batchSize;
-
-                for (int nodeID = 0; nodeID < actualNodeBatchSize; ++nodeID) {
-                    id_t vid = curIDs[nodeID].vecID;
-                    const code_t* src = nodes[vid].level0Edges.neighborsCode + s * numLevel0Edges;
-
-                    std::copy_n(src, numLevel0Edges, dst + nodeID * numLevel0Edges);
-                }
-            }
-
             alignas(64) qdist16_t dists[batchSize];
-            search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, neighborsCode, dists);
+
+            if constexpr (level0NodeBatchSize == 1) {
+                // numLevel0Edges == batchSize（no-CA 消融）：单节点已占满整批且布局一致，无需拼接拷贝
+                search8BitAVX512_u16sum<numSubspaces, timing, batchSize>(
+                    q16LUTr, nodes[curIDs[0].vecID].level0Edges.neighborsCode, dists);
+            } else {
+                alignas(64) code_t neighborsCode[numSubspaces * batchSize];
+                std::fill_n(neighborsCode, numSubspaces * batchSize, 0);
+                for (size_t s = 0; s < numSubspaces; ++s) {
+                    code_t* dst = neighborsCode + s * batchSize;
+
+                    for (int nodeID = 0; nodeID < actualNodeBatchSize; ++nodeID) {
+                        id_t vid = curIDs[nodeID].vecID;
+                        const code_t* src = nodes[vid].level0Edges.neighborsCode + s * numLevel0Edges;
+
+                        std::copy_n(src, numLevel0Edges, dst + nodeID * numLevel0Edges);
+                    }
+                }
+
+                search8BitAVX512_u16sum<numSubspaces, timing, batchSize>(q16LUTr, neighborsCode, dists);
+            }
 
             for (int nodeID = 0; nodeID < actualNodeBatchSize; ++nodeID) {
                 auto &curEdge = nodes[curIDs[nodeID].vecID].level0Edges;
@@ -1301,9 +1315,9 @@ public:
         qdist16_t curDist = std::numeric_limits<qdist16_t>::max();
 
         if (maxLevel > 0 && maxLevelElementsCt > 1) {
-            alignas(64) qdist16_t dists[64];
+            alignas(64) qdist16_t dists[batchSize];
             const auto& curEdge = nodes[entryPoint].edges[maxLevel - 1];
-            search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, curEdge.neighborsCode, dists);
+            search8BitAVX512_u16sum<numSubspaces, timing, batchSize>(q16LUTr, curEdge.neighborsCode, dists);
             for (int i = 0; i < maxLevelElementsCt; ++i) {
                 if (curDist > dists[i]) {
                     curDist = dists[i];
@@ -1317,8 +1331,8 @@ public:
             while (changed) {
                 changed = false;
                 const auto& curEdge = nodes[curVecID].edges[level - 1];
-                alignas(64) qdist16_t dists[64];
-                search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, curEdge.neighborsCode, dists);
+                alignas(64) qdist16_t dists[batchSize];
+                search8BitAVX512_u16sum<numSubspaces, timing, batchSize>(q16LUTr, curEdge.neighborsCode, dists);
                 for (int i = 0; i < batchSize; ++i) {
                     id_t nextVecID = curEdge.neighbors[i];
                     qdist16_t tempDist = dists[i];
@@ -1362,7 +1376,7 @@ public:
             const auto&curEdge = nodes[curVecID].edges[0];
 
             alignas (64) qdist16_t dists[batchSize];
-            search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, curEdge.neighborsCode, dists);
+            search8BitAVX512_u16sum<numSubspaces, timing, batchSize>(q16LUTr, curEdge.neighborsCode, dists);
             
             size_t numN = this->numNeighbors[0][curVecID];
             for(int edgeID = 0;edgeID < numN; ++edgeID) {
@@ -1606,9 +1620,9 @@ public:
 
         id_t curVecID = entryPoint;
         qdist_t curDist = std::numeric_limits<qdist_t>::max();
-        alignas(64) qdist_t dists[64];
+        alignas(64) qdist_t dists[batchSize];
         const auto& curEdge = nodes[entryPoint].edges[maxLevel];
-        search8BitAVX512<numSubspaces, true>(q8LUTr, curEdge.neighborsCode, dists);
+        search8BitAVX512<numSubspaces, true, batchSize>(q8LUTr, curEdge.neighborsCode, dists);
         for(int i = 0; i < maxLevelElementsCt; ++i) {
             if(curDist > dists[i]) {
                 curDist = dists[i];
@@ -1622,8 +1636,8 @@ public:
             while(changed) {
                 changed = false;
                 const auto&curEdge = nodes[curVecID].edges[level];
-                alignas(64) qdist_t dists[64];
-                search8BitAVX512<numSubspaces, true>(q8LUTr, curEdge.neighborsCode, dists);
+                alignas(64) qdist_t dists[batchSize];
+                search8BitAVX512<numSubspaces, true, batchSize>(q8LUTr, curEdge.neighborsCode, dists);
                 for(int i=0;i<batchSize;++i) {
                     id_t nextVecID = curEdge.neighbors[i];
                     qdist_t tempDist = dists[i];
@@ -1656,7 +1670,7 @@ public:
             const auto&curEdge = nodes[curVecID].edges[0];
 
             alignas (64) qdist_t dists[batchSize];
-            search8BitAVX512<numSubspaces, true>(q8LUTr, curEdge.neighborsCode, dists);
+            search8BitAVX512<numSubspaces, true, batchSize>(q8LUTr, curEdge.neighborsCode, dists);
 
             for(int edgeID = 0;edgeID < batchSize; ++edgeID) {
                 id_t nextVecID = curEdge.neighbors[edgeID];
@@ -1745,7 +1759,7 @@ public:
             while(changed) {
                 changed = false;
                 const auto& curEdge = nodes[curVecID].edges[level];
-                alignas(64) dist_t dists[64];
+                alignas(64) dist_t dists[batchSize];
                 for(int idx = 0; idx < batchSize; ++idx) {
                     const id_t& curID = curEdge.neighbors[idx];
                     dists[idx] = distFunc(
@@ -2225,10 +2239,10 @@ public:
             transpose(batchSize, numSubspaces, curCodes);
 
             alignas(64) qdist16_t d16[batchSize];
-            search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, curCodes, d16);
+            search8BitAVX512_u16sum<numSubspaces, timing, batchSize>(q16LUTr, curCodes, d16);
 
             alignas(64) qdist_t d8[batchSize];
-            search8BitAVX512<numSubspaces, true>(q8LUTr, curCodes, d8);
+            search8BitAVX512<numSubspaces, true, batchSize>(q8LUTr, curCodes, d8);
 
             alignas(64) dist_t fp32[batchSize];
 
@@ -2256,10 +2270,10 @@ public:
                     transpose(batchSize, numSubspaces, curCodes);
 
                     alignas(64) qdist16_t d16[batchSize];
-                    search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, curCodes, d16);
+                    search8BitAVX512_u16sum<numSubspaces, timing, batchSize>(q16LUTr, curCodes, d16);
 
                     alignas(64) qdist_t d8[batchSize];
-                    search8BitAVX512<numSubspaces, true>(q8LUTr, curCodes, d8);
+                    search8BitAVX512<numSubspaces, true, batchSize>(q8LUTr, curCodes, d8);
 
                     const int offset = batchSize - tailCount;  // 64 - 40 = 24
                     for (size_t t = 0; t < tailCount; ++t) {
@@ -2278,9 +2292,9 @@ public:
                     std::memcpy(codesBuf, src, size_t(tailCount) * numSubspaces);
 
                     alignas(64) qdist16_t d16[batchSize];
-                    search8BitAVX512_u16sum<numSubspaces, timing>(q16LUTr, codesBuf, d16);
+                    search8BitAVX512_u16sum<numSubspaces, timing, batchSize>(q16LUTr, codesBuf, d16);
                     alignas(64) qdist_t d8[batchSize];
-                    search8BitAVX512<numSubspaces, true>(q8LUTr, codesBuf, d8);
+                    search8BitAVX512<numSubspaces, true, batchSize>(q8LUTr, codesBuf, d8);
 
                     for (size_t t = 0; t < tailCount; ++t) {
                         const size_t idx = t;

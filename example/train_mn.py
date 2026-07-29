@@ -13,7 +13,7 @@ import faiss
 
 RETRAIN = True
 PQ_RETRAIN = True
-EDGE_NUM = 16
+EDGE_NUM = 64
 
 def read_ivecs(fname: str) -> np.ndarray:
     a = np.fromfile(fname, dtype="int32")
@@ -301,10 +301,10 @@ CONFIG = {
     "m": 64,
     "ef_construction": 600,
 
-    "pq_dir":  "./index/cb", # dir path for PQ codebook
-    "index_dir": "./index/GG", # dir path for graph index
+    "pq_dir":  "/home/cc/dataset/cb/batch64edge16", # dir path for PQ codebook
+    "index_dir": "/home/cc/dataset/index/GG/batch64edge16", # dir path for graph index
 
-    "out_csv": f"train_edge{EDGE_NUM}.csv",
+    "out_csv": f"CBCA_sensitivity/train_batch64_edge{EDGE_NUM}.csv",
 
     "max_workers": 1,
 }

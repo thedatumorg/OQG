@@ -162,9 +162,9 @@ void printMatrixx(int row, int col, DType *data) {
 
 
 extern volatile double kernal16Latency = 0;
-template<int numSubspaces, bool timing>
+template<int numSubspaces, bool timing, int batchSize = 64>
 __mmask64 search8BitAVX512_u16sum(const __m512i* L, const uint8_t* codes, uint16_t* dists) {
-    constexpr int batchSize = 64;
+    static_assert(batchSize % 64 == 0, "batchSize must be a multiple of 64");
 
 
     using clock = std::chrono::steady_clock;
@@ -173,32 +173,35 @@ __mmask64 search8BitAVX512_u16sum(const __m512i* L, const uint8_t* codes, uint16
         t0 = clock::now();
     }
 
-    // 两个 32-lane 的 u16 累加器
-    __m512i acc_lo16 = _mm512_setzero_si512();
-    __m512i acc_hi16 = _mm512_setzero_si512();
+    // codes 为 subspace-major 布局，步长为 batchSize；每次处理 64 个 code（一个 __m512i）
+    for (int blk = 0; blk < batchSize / 64; ++blk) {
+        // 两个 32-lane 的 u16 累加器
+        __m512i acc_lo16 = _mm512_setzero_si512();
+        __m512i acc_hi16 = _mm512_setzero_si512();
 
-    for (int col = 0; col < numSubspaces; ++col) {
-        __m512i code = _mm512_loadu_si512((const void*)(codes + batchSize * col));
+        for (int col = 0; col < numSubspaces; ++col) {
+            __m512i code = _mm512_loadu_si512((const void*)(codes + batchSize * col + blk * 64));
 
-        __mmask64 sel_mask = _mm512_test_epi8_mask(code, _mm512_set1_epi8(0x80));
-        // idx = code & 0x7F
-        __m512i idx = _mm512_and_si512(code, _mm512_set1_epi8(0x7F));
+            __mmask64 sel_mask = _mm512_test_epi8_mask(code, _mm512_set1_epi8(0x80));
+            // idx = code & 0x7F
+            __m512i idx = _mm512_and_si512(code, _mm512_set1_epi8(0x7F));
 
-        __m512i r01 = _mm512_permutex2var_epi8(L[col*4+0], idx, L[col*4+1]);
-        __m512i r23 = _mm512_permutex2var_epi8(L[col*4+2], idx, L[col*4+3]);
-        __m512i r   = _mm512_mask_blend_epi8(sel_mask, r01, r23);   // 64×u8
+            __m512i r01 = _mm512_permutex2var_epi8(L[col*4+0], idx, L[col*4+1]);
+            __m512i r23 = _mm512_permutex2var_epi8(L[col*4+2], idx, L[col*4+3]);
+            __m512i r   = _mm512_mask_blend_epi8(sel_mask, r01, r23);   // 64×u8
 
-        __m256i r_lo8  = _mm512_castsi512_si256(r);
-        __m256i r_hi8  = _mm512_extracti64x4_epi64(r, 1);
-        __m512i r_lo16 = _mm512_cvtepu8_epi16(r_lo8);   // vpmovzxbw
-        __m512i r_hi16 = _mm512_cvtepu8_epi16(r_hi8);   // vpmovzxbw
-        acc_lo16 = _mm512_add_epi16(acc_lo16, r_lo16);  // vpaddw
-        acc_hi16 = _mm512_add_epi16(acc_hi16, r_hi16);  // vpaddw
+            __m256i r_lo8  = _mm512_castsi512_si256(r);
+            __m256i r_hi8  = _mm512_extracti64x4_epi64(r, 1);
+            __m512i r_lo16 = _mm512_cvtepu8_epi16(r_lo8);   // vpmovzxbw
+            __m512i r_hi16 = _mm512_cvtepu8_epi16(r_hi8);   // vpmovzxbw
+            acc_lo16 = _mm512_add_epi16(acc_lo16, r_lo16);  // vpaddw
+            acc_hi16 = _mm512_add_epi16(acc_hi16, r_hi16);  // vpaddw
+        }
+
+        // 回写 64×u16
+        _mm512_storeu_si512((void*)(dists + blk * 64 +  0), acc_lo16);
+        _mm512_storeu_si512((void*)(dists + blk * 64 + 32), acc_hi16);
     }
-
-    // 回写 64×u16
-    _mm512_storeu_si512((void*)(dists +  0), acc_lo16);
-    _mm512_storeu_si512((void*)(dists + 32), acc_hi16);
 
     if constexpr(timing){
         auto t1 = clock::now();
@@ -261,47 +264,50 @@ __mmask64 search8BitAVX512_u16sumBatch(const __m512i* L, const uint8_t *codes1, 
     return 0xFFFFFFFFFFFFFFFFULL;
 }
 
-template<int numSubspaces, bool keepValue>
+template<int numSubspaces, bool keepValue, int batchSize = 64>
 __mmask64 search8BitAVX512(const __m512i* lut_registers, const uint8_t* codes, uint8_t *dists) {
-    constexpr int bathSize = 64;
+    static_assert(batchSize % 64 == 0, "batchSize must be a multiple of 64");
+    static_assert(keepValue || batchSize == 64, "lowerbound pruning only supports batchSize == 64");
 
     __m512i lowerbound;
     if constexpr(!keepValue){
         lowerbound = _mm512_set1_epi8(*dists);
     }
 
-    __m512i acc = _mm512_setzero_si512();
+    __mmask64 mask = 0xFFFFFFFFFFFFFFFF;
 
-    for (int col = 0; col < numSubspaces; ++col) {
-        // Load 64 PQ codes
-        __m512i code_vector = _mm512_loadu_si512(reinterpret_cast<const void*>(codes + bathSize * col));
+    // codes are subspace-major with stride batchSize; process 64 codes per block
+    for (int blk = 0; blk < batchSize / 64; ++blk) {
+        __m512i acc = _mm512_setzero_si512();
 
-        // bytewise AND with 0b10000000
-        __mmask64 sel_mask = _mm512_test_epi8_mask(code_vector, _mm512_set1_epi8(0x80));
+        for (int col = 0; col < numSubspaces; ++col) {
+            // Load 64 PQ codes
+            __m512i code_vector = _mm512_loadu_si512(reinterpret_cast<const void*>(codes + batchSize * col + blk * 64));
 
-        // bytewise AND with 0b01111111
-        // _mm512_set1_epi8(0x7F) will create 64 0x7F and concatenate them as a 512 bit data
-        __m512i idx = _mm512_and_si512(code_vector, _mm512_set1_epi8(0x7F));
+            // bytewise AND with 0b10000000
+            __mmask64 sel_mask = _mm512_test_epi8_mask(code_vector, _mm512_set1_epi8(0x80));
 
-        // Look up result from two LUT pairs
-        __m512i result_01 = _mm512_permutex2var_epi8(lut_registers[col * 4 + 0], idx, lut_registers[col * 4 + 1]);
-        __m512i result_23 = _mm512_permutex2var_epi8(lut_registers[col * 4 + 2], idx, lut_registers[col * 4 + 3]);
+            // bytewise AND with 0b01111111
+            // _mm512_set1_epi8(0x7F) will create 64 0x7F and concatenate them as a 512 bit data
+            __m512i idx = _mm512_and_si512(code_vector, _mm512_set1_epi8(0x7F));
 
-        // Blend based on sel_mask
-        __m512i result = _mm512_mask_blend_epi8(sel_mask, result_01, result_23);
+            // Look up result from two LUT pairs
+            __m512i result_01 = _mm512_permutex2var_epi8(lut_registers[col * 4 + 0], idx, lut_registers[col * 4 + 1]);
+            __m512i result_23 = _mm512_permutex2var_epi8(lut_registers[col * 4 + 2], idx, lut_registers[col * 4 + 3]);
 
-        acc = _mm512_adds_epu8(acc, result);
-    }
+            // Blend based on sel_mask
+            __m512i result = _mm512_mask_blend_epi8(sel_mask, result_01, result_23);
 
-    __mmask64 mask;
+            acc = _mm512_adds_epu8(acc, result);
+        }
 
-    if constexpr(keepValue) {
-        _mm512_store_si512(reinterpret_cast<__m512i*>(dists), acc);
-        mask = 0xFFFFFFFFFFFFFFFF;
-    } else {
-        mask = _mm512_cmplt_epu8_mask(acc, lowerbound);
-        if(mask != 0){
-            _mm512_store_si512(reinterpret_cast<__m512i*>(dists), acc);
+        if constexpr(keepValue) {
+            _mm512_store_si512(reinterpret_cast<__m512i*>(dists + blk * 64), acc);
+        } else {
+            mask = _mm512_cmplt_epu8_mask(acc, lowerbound);
+            if(mask != 0){
+                _mm512_store_si512(reinterpret_cast<__m512i*>(dists), acc);
+            }
         }
     }
 
