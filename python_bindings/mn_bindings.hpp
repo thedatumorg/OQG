@@ -367,7 +367,7 @@ private:
 
 
     using AnyImpl = std::variant<
-        Impl<3,51>, Impl<4,68>, Impl<6,54>, Impl<6,96>, Impl<6,102>, Impl<8,72>, Impl<8,128>, Impl<8,192>, Impl<8,304>, Impl<8,784>, Impl<9,153>, Impl<12,96>, Impl<12,108>, Impl<12,132>, Impl<12,192>, Impl<12,264>, Impl<12,516>, Impl<13,52>, Impl<13,104>, Impl<13,208>, Impl<16,64>, Impl<16,80>, Impl<16,128>, Impl<16,256>, Impl<16,512>, Impl<16,768>, Impl<16,4096>, Impl<19,57>, Impl<19,152>, Impl<19,304>, Impl<20,100>, Impl<20,140>, Impl<20,200>, Impl<20,260>, Impl<20,780>, Impl<20,1040>, Impl<24,72>, Impl<24,96>, Impl<24,120>, Impl<24,168>, Impl<24,192>, Impl<24,264>, Impl<24,384>, Impl<24,432>, Impl<24,2064>, Impl<25,100>, Impl<25,200>, Impl<26,442>, Impl<28,280>, Impl<28,392>, Impl<28,784>, Impl<28,1372>, Impl<31,527>, Impl<32,96>, Impl<32,128>, Impl<32,256>, Impl<32,512>, Impl<36,108>, Impl<36,288>, Impl<36,396>, Impl<38,114>, Impl<38,152>, Impl<38,304>, Impl<40,160>, Impl<40,320>, Impl<48,144>, Impl<48,192>, Impl<48,384>, Impl<48,768>, Impl<48,960>, Impl<49,784>, Impl<50,200>, Impl<52,104>, Impl<52,260>, Impl<53,424>, Impl<56,168>, Impl<56,280>, Impl<60,180>, Impl<60,960>, Impl<63,504>, Impl<64,256>, Impl<64,320>, Impl<64,512>, Impl<64,1024>, Impl<68,204>, Impl<68,272>, Impl<68,544>, Impl<72,216>, Impl<75,225>, Impl<75,300>, Impl<86,1376>, Impl<96,288>, Impl<96,384>, Impl<96,768>, Impl<98,784>, Impl<105,420>, Impl<113,339>, Impl<120,960>, Impl<125,500>, Impl<128,512>, Impl<128,1024>, Impl<128,2048>, Impl<144,432>, Impl<158,474>, Impl<171,1539>, Impl<188,564>, Impl<192,576>, Impl<192,768>, Impl<196,784>, Impl<240,960>, Impl<256,1024>, Impl<256,2048>, Impl<256,4096>, Impl<288,864>, Impl<294,882>, Impl<342,1710>, Impl<360,1080>, Impl<384,1152>, Impl<512,2048>, Impl<512,4096>, Impl<513,1539>, Impl<768,2304>, Impl<1024,4096>, Impl<1536,4608>
+        Impl<3,51>, Impl<4,68>, Impl<6,54>, Impl<6,96>, Impl<6,102>, Impl<8,72>, Impl<8,128>, Impl<8,192>, Impl<8,304>, Impl<8,784>, Impl<9,153>, Impl<12,96>, Impl<12,108>, Impl<12,132>, Impl<12,192>, Impl<12,264>, Impl<12,516>, Impl<13,52>, Impl<13,104>, Impl<13,208>, Impl<16,64>, Impl<16,80>, Impl<16,128>, Impl<16,256>, Impl<16,512>, Impl<16,768>, Impl<16,4096>, Impl<19,57>, Impl<19,152>, Impl<19,304>, Impl<20,100>, Impl<20,140>, Impl<20,200>, Impl<20,260>, Impl<20,780>, Impl<20,1040>, Impl<24,72>, Impl<24,96>, Impl<24,120>, Impl<24,168>, Impl<24,192>, Impl<24,264>, Impl<24,384>, Impl<24,432>, Impl<24,2064>, Impl<25,100>, Impl<25,200>, Impl<26,442>, Impl<28,280>, Impl<28,392>, Impl<28,784>, Impl<28,1372>, Impl<31,527>, Impl<32,96>, Impl<32,128>, Impl<32,256>, Impl<32,512>, Impl<36,108>, Impl<36,288>, Impl<36,396>, Impl<38,114>, Impl<38,152>, Impl<38,304>, Impl<40,160>, Impl<40,320>, Impl<48,144>, Impl<48,192>, Impl<48,384>, Impl<48,768>, Impl<48,960>, Impl<49,784>, Impl<50,200>, Impl<52,104>, Impl<52,260>, Impl<53,424>, Impl<56,168>, Impl<56,280>, Impl<60,180>, Impl<60,960>, Impl<63,504>, Impl<64,256>, Impl<64,320>, Impl<64,512>, Impl<64,1024>, Impl<68,204>, Impl<68,272>, Impl<68,544>, Impl<72,216>, Impl<75,225>, Impl<75,300>, Impl<86,1376>, Impl<96,288>, Impl<96,384>, Impl<96,768>, Impl<98,784>, Impl<105,420>, Impl<113,339>, Impl<120,960>, Impl<125,500>, Impl<128,512>, Impl<128,1024>, Impl<128,2048>, Impl<144,432>, Impl<158,474>, Impl<171,1539>, Impl<188,564>, Impl<192,576>, Impl<192,768>, Impl<196,784>, Impl<240,960>, Impl<256,1024>, Impl<256,2048>, Impl<256,4096>, Impl<288,864>, Impl<294,882>, Impl<342,1710>, Impl<360,1080>, Impl<384,1152>, Impl<512,1024>, Impl<512,2048>, Impl<512,4096>, Impl<513,1539>, Impl<768,2304>, Impl<1024,1024>, Impl<1024,4096>, Impl<1536,4608>
     >;
 
     AnyImpl impl;
@@ -597,6 +597,7 @@ private:
                 if (dim == 1152) return AnyImpl{std::in_place_type<Impl<384,1152>>, M, efC};
                 break;
             case 512:
+                if (dim == 1024) return AnyImpl{std::in_place_type<Impl<512,1024>>, M, efC};
                 if (dim == 2048) return AnyImpl{std::in_place_type<Impl<512,2048>>, M, efC};
                 if (dim == 4096) return AnyImpl{std::in_place_type<Impl<512,4096>>, M, efC};
                 break;
@@ -607,6 +608,7 @@ private:
                 if (dim == 2304) return AnyImpl{std::in_place_type<Impl<768,2304>>, M, efC};
                 break;
             case 1024:
+                if (dim == 1024) return AnyImpl{std::in_place_type<Impl<1024,1024>>, M, efC};
                 if (dim == 4096) return AnyImpl{std::in_place_type<Impl<1024,4096>>, M, efC};
                 break;
             case 1536:
@@ -843,6 +845,7 @@ private:
                 if (dim == 1152) return AnyImpl{std::in_place_type<Impl<384,1152>>};
                 break;
             case 512:
+                if (dim == 1024) return AnyImpl{std::in_place_type<Impl<512,1024>>};
                 if (dim == 2048) return AnyImpl{std::in_place_type<Impl<512,2048>>};
                 if (dim == 4096) return AnyImpl{std::in_place_type<Impl<512,4096>>};
                 break;
@@ -853,6 +856,7 @@ private:
                 if (dim == 2304) return AnyImpl{std::in_place_type<Impl<768,2304>>};
                 break;
             case 1024:
+                if (dim == 1024) return AnyImpl{std::in_place_type<Impl<1024,1024>>};
                 if (dim == 4096) return AnyImpl{std::in_place_type<Impl<1024,4096>>};
                 break;
             case 1536:

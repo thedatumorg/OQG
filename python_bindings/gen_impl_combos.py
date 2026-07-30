@@ -28,6 +28,9 @@ BIT_LIST = [0.5, 1, 2, 3]
 
 INCLUDE_SUGGESTED = True
 
+# extra combos required by other experiments (e.g. large-subspace sensitivity on GIST)
+EXTRA_COMBOS = [(128, 1024), (256, 1024), (512, 1024), (1024, 1024)]
+
 
 def padded_dim(dim: int, mod: int) -> int:
     return ((dim + mod - 1) // mod) * mod
@@ -39,7 +42,7 @@ def subspaces_for_bit(bit: float, dim: int) -> int:
 
 
 def collect_combos(only_datasets=None) -> list[tuple[int, int]]:
-    combos = set()
+    combos = set(EXTRA_COMBOS)
     for name, conf in datasets.items():
         if only_datasets is not None and name not in only_datasets:
             continue
