@@ -626,7 +626,8 @@ public:
             while (adjustedSpaceNum >= 1) {
                 bool isZero = true;
                 for (int i = 0; i < numRows; ++i) {
-                    if (std::abs(lut[i * numCols + adjustedSpaceNum - 1]) > 0) {
+                    // lut is subspace-major: entry (subspace j, centroid i) at lut[j*numRows + i]
+                    if (std::abs(lut[(adjustedSpaceNum - 1) * numRows + i]) > 0) {
                         isZero = false;
                         break;
                     }
@@ -645,7 +646,7 @@ public:
             dist_t columnMean = 0.0;
 
             for (size_t i = 0; i < numRows; ++i) {
-                dist_t v = lut[i * numCols + j];
+                dist_t v = lut[j * numRows + i];
                 if (!isfinite((double)v)) continue;
                 columnMin  = std::min(columnMin, v);
                 columnMean += v / dist_t(numRows);
@@ -656,9 +657,8 @@ public:
             qmax += std::min(columnMean, threshold);
 
             qmin = std::min(qmin, columnMin);
-
+   
         }
-
         if (!(qmax > qmin)) {
             std::fill(q16LUT, q16LUT + numRows * numCols, static_cast<qdist_t>(128));
             return;
@@ -716,7 +716,8 @@ public:
             while (adjustedSpaceNum >= 1) {
                 bool isZero = true;
                 for (size_t i = 0; i < numRows; ++i) {
-                    if (std::abs(lut[i * numCols + (adjustedSpaceNum - 1)]) > 1e-20) {
+                    // lut is subspace-major: entry (subspace j, centroid i) at lut[j*numRows + i]
+                    if (std::abs(lut[(adjustedSpaceNum - 1) * numRows + i]) > 1e-20) {
                         isZero = false;
                         break;
                     }
@@ -730,10 +731,10 @@ public:
         std::vector<dist_t> vals;
         vals.reserve(numRows * static_cast<size_t>(adjustedSpaceNum));
 
-        for (size_t i = 0; i < numRows; ++i) {
-            const dist_t* row = lut + i * numCols;
-            for (int j = 0; j < adjustedSpaceNum; ++j) {
-                dist_t v = row[j];
+        for (size_t j = 0; j < adjustedSpaceNum; ++j) {
+            const dist_t* col = lut + j * numRows;   // subspace-major
+            for (size_t i = 0; i < numRows; ++i) {
+                dist_t v = col[i];
                 if (!isfinite((double)v)) continue;
                 qmin = std::min(qmin, v);
                 vals.push_back(v);

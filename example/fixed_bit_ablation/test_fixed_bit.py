@@ -41,7 +41,7 @@ CONFIG = {
 }
 
 # same efSearch sweep as OQG's test_mn.py
-efSList = [100, 110, 130, 135, 140, 145, 150, 170, 190, 200, 250, 300, 400, 500, 600, 700, 800, 1000]
+efSList = [100, 110, 130, 135, 140, 145, 150, 170, 190, 200, 250, 300, 400, 500, 600, 700, 800, 1000, 1500, 2000]
 
 
 def get_max_resident_memory_gb() -> float:
@@ -150,7 +150,7 @@ def test_one_dataset(dataset: str, cfg: dict, eList: list[int]) -> list[dict]:
 
             recall_k = compute_recall(labels.astype(np.int64), gt, topk)
             throughput = Q / latency
-            results.append({
+            row = {
                 "Dataset": dataset,
                 "efSearch": ef_search,
                 "Recall": recall_k,
@@ -164,7 +164,10 @@ def test_one_dataset(dataset: str, cfg: dict, eList: list[int]) -> list[dict]:
                 "NumQuery": int(Q),
                 "BitPerDim": bit,
                 "actualBitPerDim": abpd,
-            })
+            }
+            # flush immediately so a crash on a later bit does not lose rows
+            append_row(cfg["out_csv"], row)
+            results.append(row)
 
         del p, base, query
         if use_opq:
@@ -206,12 +209,8 @@ def main():
         for fut in as_completed(fut2ds):
             ds = fut2ds[fut]
             try:
-                rows = fut.result()
-                for row in rows:
-                    if row is None:
-                        continue
-                    append_row(out_csv, row)
-                    results.append(row)
+                # rows are already appended to the CSV inside test_one_dataset
+                results.extend(fut.result())
             except Exception as e:
                 print(f"[FAILED] {ds}: {e}")
 

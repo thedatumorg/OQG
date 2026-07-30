@@ -235,6 +235,9 @@ def train_one_dataset(dataset: str, conf: dict, cfg: dict) -> list[dict]:
             "BitPerDim": bit,
             "actualBitPerDim": actual_bit_per_dim(num_subspaces, dim0),
         })
+        # flush immediately: a crash on a later bit (e.g. OOM) must not lose
+        # this row, since SKIP_EXISTING will skip the bit on retry
+        append_row(cfg["out_csv"], rows[-1])
         print(f"[DONE] {dataset} b={bit} | M={num_subspaces} dim={dim} "
               f"actual={rows[-1]['actualBitPerDim']} train={rows[-1]['TrainSec']:.2f}s")
 
@@ -275,23 +278,18 @@ def main():
         print_combos()
         return
 
-    out_csv = CONFIG["out_csv"]
-
     results = []
     for ds, conf in confs.items():
-        rows = []
         try:
             cfg = deepcopy(CONFIG)
-            rows = train_one_dataset(ds, conf, cfg)
+            # rows are appended to the CSV inside train_one_dataset (per bit)
+            results.extend(train_one_dataset(ds, conf, cfg))
         except Exception as e:
             print(f"[FAILED] {ds}: {e}")
             sys.exit(1)   # let train_test.sh retry
-        for row in rows:
-            append_row(out_csv, row)
-            results.append(row)
 
     if results:
-        print(f"Saved {len(results)} rows to {out_csv}")
+        print(f"Saved {len(results)} rows to {CONFIG['out_csv']}")
     else:
         print("No results.")
 
