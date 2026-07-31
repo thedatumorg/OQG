@@ -29,7 +29,9 @@ from dataset_config import pqopq
 SKIP_EXISTING = True
 EDGE_NUM = 16   # filename tag; keep consistent with compiled numLevel0Edges
 
-M_LIST = [128, 256, 512, 1024]   # numbers of subspaces (8 bits per subspace)
+#M_LIST = [128, 256, 320, 1024]   # numbers of subspaces (8 bits per subspace)
+
+M_LIST = [768]
 
 CONFIG = {
     "m": 64,                 # same graph setting as train_mn.py

@@ -31,7 +31,9 @@ from dataset_config import pqopq, sms
 EDGE_NUM = 16   # filename tag; must match train_large_m.py
 repeat = 1
 
-M_LIST = [128, 256, 512, 1024]   # must match train_large_m.py
+#M_LIST = [128, 256, 512, 1024]   # must match train_large_m.py
+
+M_LIST = [768]
 
 # saturation analysis sampling (population estimate over random pairs)
 SAT_NUM_QUERIES = 100

@@ -23,14 +23,14 @@ BINDINGS_PATH = os.path.join(SCRIPT_DIR, "mn_bindings.hpp")
 
 # fixed-bit ablation settings; keep consistent with
 # example/fixed_bit_ablation/train_fixed_bit.py
-INCLUDE_FIXED_BIT = True
+INCLUDE_FIXED_BIT = False
 BIT_LIST = [0.5, 1, 2, 3]
 
 INCLUDE_SUGGESTED = True
 
 # extra combos required by other experiments (e.g. large-subspace sensitivity on GIST)
 EXTRA_COMBOS = [(128, 1024), (256, 1024), (512, 1024), (1024, 1024)]
-
+EXTRA_COMBOS = []
 
 def padded_dim(dim: int, mod: int) -> int:
     return ((dim + mod - 1) // mod) * mod
@@ -142,6 +142,8 @@ def main():
     parser.add_argument("--ds", type=str, default=None,
                         help="comma-separated dataset names; default: all datasets in dataset_config")
     args = parser.parse_args()
+
+    suggested_subspaces['gist'] = 768
 
     only = None
     if args.ds:
