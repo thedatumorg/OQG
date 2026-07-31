@@ -618,9 +618,29 @@ PYBIND11_PLUGIN(oqglib) {
             .def("load", py::overload_cast<py::object>(&MNGGIndex::load))
             .def("load", py::overload_cast<py::object, py::object>(&MNGGIndex::load))
             .def("addPoints", &MNGGIndex::addPoints)
+            .def("memoryBreakdown", &MNGGIndex::memoryBreakdown)
             .def("searchKNNPQ", &MNGGIndex::searchKNNPQ)
             .def("searchKNN", &MNGGIndex::searchKNN)
             .def("searchKNNPQ16", &MNGGIndex::searchKNNPQ16);
+
+        // traditional full-width level-0 edge list (numLevel0Edges = 64),
+        // exposed for the memory breakdown comparison (reviewer O3)
+        py::class_<MNGGIndexE64>(m, "MNGGIndexE64")
+            .def_readonly_static("numCentroids",  &MNGGIndexE64::numCentroids)
+            .def_readonly_static("batchSize",     &MNGGIndexE64::batchSize)
+
+            .def(py::init<size_t, size_t, size_t, size_t>())
+            .def(py::init<py::object, size_t, size_t>())
+            .def(py::init<py::object, py::object, size_t, size_t>())
+
+            .def("save", &MNGGIndexE64::save)
+            .def("load", py::overload_cast<py::object>(&MNGGIndexE64::load))
+            .def("load", py::overload_cast<py::object, py::object>(&MNGGIndexE64::load))
+            .def("addPoints", &MNGGIndexE64::addPoints)
+            .def("memoryBreakdown", &MNGGIndexE64::memoryBreakdown)
+            .def("searchKNNPQ", &MNGGIndexE64::searchKNNPQ)
+            .def("searchKNN", &MNGGIndexE64::searchKNN)
+            .def("searchKNNPQ16", &MNGGIndexE64::searchKNNPQ16);
 
         return m.ptr();
 }

@@ -185,6 +185,72 @@ private:
 
         void setRawVectors(const dist_t* ptr) { hnsw.setRawVectors(ptr); }
 
+        // Memory breakdown across index components (bytes). Addresses the
+        // reviewer comment on memory transparency: lookup tables, quantized
+        // codes, graph structure, and auxiliary metadata are reported
+        // separately. Raw vectors (used only for refinement) are reported as
+        // an extra optional component.
+        py::dict memoryBreakdown() {
+            auto &h = hnsw;
+            const size_t N = h.curElements;
+
+            // number of upper-level (>=1) Edge<batchSize> blocks over all nodes
+            size_t upperEdgeBlocks = 0;
+            for (const auto &node : h.nodes) {
+                upperEdgeBlocks += node.getLevels();
+            }
+
+            // ---- graph structure: neighbor IDs ----
+            const size_t graphL0Bytes    = N * numLevel0Edges * sizeof(id_t);
+            const size_t graphUpperBytes = upperEdgeBlocks * batchSize * sizeof(id_t);
+
+            // ---- quantized codes: PQ codes replicated inside edge lists ----
+            const size_t codesL0Bytes    = N * numLevel0Edges * NumSubspaces;
+            const size_t codesUpperBytes = upperEdgeBlocks * batchSize * NumSubspaces;
+
+            // ---- lookup tables: PQ centroids + per-query LUT buffers ----
+            const size_t centroidBytes = sizeof(h.pqCentroids);
+            const size_t lutBytes = sizeof(h.lut) + sizeof(h.qLUT) + sizeof(h.q8LUTr)
+                                  + sizeof(h.q16LUT) + sizeof(h.q16LUTr);
+
+            // ---- auxiliary metadata ----
+            // external ID mapping + per-node container overhead + visited marks
+            const size_t idMapBytes   = h.toExternalID.size() * sizeof(id_t);
+            const size_t nodeOvhBytes = h.nodes.size() * sizeof(typename std::decay_t<decltype(h)>::Node)
+                                      - N * (sizeof(id_t) * numLevel0Edges + numLevel0Edges * NumSubspaces);
+            const size_t visitedBytes = N * sizeof(unsigned short int);
+            const size_t metadataBytes = idMapBytes + nodeOvhBytes + visitedBytes;
+
+            // ---- raw vectors (borrowed, refinement only) ----
+            const size_t rawBytes = (h.rawVectors != nullptr) ? N * dim * sizeof(dist_t) : 0;
+
+            const size_t graphBytes = graphL0Bytes + graphUpperBytes;
+            const size_t codesBytes = codesL0Bytes + codesUpperBytes;
+            const size_t lutTotalBytes = centroidBytes + lutBytes;
+
+            py::dict d;
+            d["N"] = N;
+            d["dim"] = dim;
+            d["numSubspaces"] = NumSubspaces;
+            d["batchSize"] = batchSize;
+            d["numLevel0Edges"] = numLevel0Edges;
+            d["maxLevel"] = h.maxLevel;
+            d["upperEdgeBlocks"] = upperEdgeBlocks;
+            d["graph_bytes"] = graphBytes;
+            d["graph_level0_bytes"] = graphL0Bytes;
+            d["graph_upper_bytes"] = graphUpperBytes;
+            d["codes_bytes"] = codesBytes;
+            d["codes_level0_bytes"] = codesL0Bytes;
+            d["codes_upper_bytes"] = codesUpperBytes;
+            d["lut_bytes"] = lutTotalBytes;
+            d["lut_centroids_bytes"] = centroidBytes;
+            d["lut_query_buffers_bytes"] = lutBytes;
+            d["metadata_bytes"] = metadataBytes;
+            d["raw_vectors_bytes"] = rawBytes;
+            d["index_total_bytes"] = graphBytes + codesBytes + lutTotalBytes + metadataBytes;
+            return d;
+        }
+
         size_t addPoints(py::object pqCentroids, py::object pqCodes, size_t numVectors,
                        py::object rawVectors, py::object toExternalID)
         {
@@ -367,7 +433,7 @@ private:
 
 
     using AnyImpl = std::variant<
-        Impl<768,1920>
+        Impl<768,1536>
     >;
 
     AnyImpl impl;
@@ -375,7 +441,7 @@ private:
     static AnyImpl makeImpl(size_t dim, size_t numSubspaces, size_t M, size_t efC) {
         switch (numSubspaces) {
             case 768:
-                if (dim == 1920) return AnyImpl{std::in_place_type<Impl<384,1152>>, M, efC};
+                if (dim == 1536) return AnyImpl{std::in_place_type<Impl<768,1536>>, M, efC};
                 break;
             default:
                 break;
@@ -386,7 +452,7 @@ private:
     static AnyImpl makeImplForLoad(size_t dim, size_t numSubspaces) {
         switch (numSubspaces) {
             case 768:
-                if (dim == 1920) return AnyImpl{std::in_place_type<Impl<768,1920>>};
+                if (dim == 1536) return AnyImpl{std::in_place_type<Impl<768,1536>>};
                 break;
             default:
                 break;
@@ -458,6 +524,10 @@ public:
                    py::object rawVectors, py::object toExternalID)
     {
         return std::visit([&](auto& x){ return x.addPoints(pqCentroids, pqCodes, numVectors, rawVectors, toExternalID); }, impl);
+    }
+
+    py::dict memoryBreakdown() {
+        return std::visit([&](auto& x){ return x.memoryBreakdown(); }, impl);
     }
 
     py::object searchKNNPQ(py::object rot, py::array oQueries, size_t efSearch, size_t k, size_t numRefine) {

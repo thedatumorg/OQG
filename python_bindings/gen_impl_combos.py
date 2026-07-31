@@ -30,7 +30,7 @@ INCLUDE_SUGGESTED = True
 
 # extra combos required by other experiments (e.g. large-subspace sensitivity on GIST)
 EXTRA_COMBOS = [(128, 1024), (256, 1024), (512, 1024), (1024, 1024)]
-EXTRA_COMBOS = []
+EXTRA_COMBOS = [(48, 960)]  # gist default suggested combo (memory_breakdown uses it)
 
 def padded_dim(dim: int, mod: int) -> int:
     return ((dim + mod - 1) // mod) * mod

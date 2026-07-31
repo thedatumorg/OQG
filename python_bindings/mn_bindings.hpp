@@ -142,13 +142,17 @@ inline std::filesystem::path canon_path(const py::object& any_path) {
 
 
 
-class MNGGIndex {
+// numLevel0EdgesT is a template parameter so that both the CBCA default
+// (16) and the traditional full-width edge list (64) can be exposed to
+// Python side-by-side for the memory breakdown study.
+template<size_t numLevel0EdgesT>
+class MNGGIndexT {
 public:
     using dist_t = float;
     using id_t   = unsigned int;
     constexpr static size_t numCentroids = 256;
     constexpr static size_t batchSize    = 64;
-    constexpr static size_t numLevel0Edges = 16;
+    constexpr static size_t numLevel0Edges = numLevel0EdgesT;
 
 private:
     template<size_t NumSubspaces, size_t dim>
@@ -184,6 +188,72 @@ private:
         }
 
         void setRawVectors(const dist_t* ptr) { hnsw.setRawVectors(ptr); }
+
+        // Memory breakdown across index components (bytes). Addresses the
+        // reviewer comment on memory transparency: lookup tables, quantized
+        // codes, graph structure, and auxiliary metadata are reported
+        // separately. Raw vectors (used only for refinement) are reported as
+        // an extra optional component.
+        py::dict memoryBreakdown() {
+            auto &h = hnsw;
+            const size_t N = h.curElements;
+
+            // number of upper-level (>=1) Edge<batchSize> blocks over all nodes
+            size_t upperEdgeBlocks = 0;
+            for (const auto &node : h.nodes) {
+                upperEdgeBlocks += node.getLevels();
+            }
+
+            // ---- graph structure: neighbor IDs ----
+            const size_t graphL0Bytes    = N * numLevel0Edges * sizeof(id_t);
+            const size_t graphUpperBytes = upperEdgeBlocks * batchSize * sizeof(id_t);
+
+            // ---- quantized codes: PQ codes replicated inside edge lists ----
+            const size_t codesL0Bytes    = N * numLevel0Edges * NumSubspaces;
+            const size_t codesUpperBytes = upperEdgeBlocks * batchSize * NumSubspaces;
+
+            // ---- lookup tables: PQ centroids + per-query LUT buffers ----
+            const size_t centroidBytes = sizeof(h.pqCentroids);
+            const size_t lutBytes = sizeof(h.lut) + sizeof(h.qLUT) + sizeof(h.q8LUTr)
+                                  + sizeof(h.q16LUT) + sizeof(h.q16LUTr);
+
+            // ---- auxiliary metadata ----
+            // external ID mapping + per-node container overhead + visited marks
+            const size_t idMapBytes   = h.toExternalID.size() * sizeof(id_t);
+            const size_t nodeOvhBytes = h.nodes.size() * sizeof(typename std::decay_t<decltype(h)>::Node)
+                                      - N * (sizeof(id_t) * numLevel0Edges + numLevel0Edges * NumSubspaces);
+            const size_t visitedBytes = N * sizeof(unsigned short int);
+            const size_t metadataBytes = idMapBytes + nodeOvhBytes + visitedBytes;
+
+            // ---- raw vectors (borrowed, refinement only) ----
+            const size_t rawBytes = (h.rawVectors != nullptr) ? N * dim * sizeof(dist_t) : 0;
+
+            const size_t graphBytes = graphL0Bytes + graphUpperBytes;
+            const size_t codesBytes = codesL0Bytes + codesUpperBytes;
+            const size_t lutTotalBytes = centroidBytes + lutBytes;
+
+            py::dict d;
+            d["N"] = N;
+            d["dim"] = dim;
+            d["numSubspaces"] = NumSubspaces;
+            d["batchSize"] = batchSize;
+            d["numLevel0Edges"] = numLevel0Edges;
+            d["maxLevel"] = h.maxLevel;
+            d["upperEdgeBlocks"] = upperEdgeBlocks;
+            d["graph_bytes"] = graphBytes;
+            d["graph_level0_bytes"] = graphL0Bytes;
+            d["graph_upper_bytes"] = graphUpperBytes;
+            d["codes_bytes"] = codesBytes;
+            d["codes_level0_bytes"] = codesL0Bytes;
+            d["codes_upper_bytes"] = codesUpperBytes;
+            d["lut_bytes"] = lutTotalBytes;
+            d["lut_centroids_bytes"] = centroidBytes;
+            d["lut_query_buffers_bytes"] = lutBytes;
+            d["metadata_bytes"] = metadataBytes;
+            d["raw_vectors_bytes"] = rawBytes;
+            d["index_total_bytes"] = graphBytes + codesBytes + lutTotalBytes + metadataBytes;
+            return d;
+        }
 
         size_t addPoints(py::object pqCentroids, py::object pqCodes, size_t numVectors,
                        py::object rawVectors, py::object toExternalID)
@@ -367,13 +437,89 @@ private:
 
 
     using AnyImpl = std::variant<
-        Impl<768,1536>
+        Impl<8,128>, Impl<8,192>, Impl<8,304>, Impl<8,784>, Impl<12,108>, Impl<12,132>, Impl<12,264>, Impl<12,516>, Impl<16,64>, Impl<16,128>, Impl<16,256>, Impl<16,512>, Impl<16,768>, Impl<16,4096>, Impl<20,100>, Impl<20,140>, Impl<20,200>, Impl<20,260>, Impl<20,780>, Impl<20,1040>, Impl<24,120>, Impl<24,168>, Impl<24,264>, Impl<24,432>, Impl<24,2064>, Impl<28,280>, Impl<28,392>, Impl<28,784>, Impl<28,1372>, Impl<32,96>, Impl<32,256>, Impl<36,108>, Impl<36,288>, Impl<36,396>, Impl<40,160>, Impl<40,320>, Impl<48,960>, Impl<52,104>, Impl<52,260>, Impl<56,280>, Impl<60,180>, Impl<64,256>, Impl<64,320>, Impl<68,204>, Impl<68,272>, Impl<68,544>, Impl<768,1536>
     >;
 
     AnyImpl impl;
 
     static AnyImpl makeImpl(size_t dim, size_t numSubspaces, size_t M, size_t efC) {
         switch (numSubspaces) {
+            case 8:
+                if (dim == 128) return AnyImpl{std::in_place_type<Impl<8,128>>, M, efC};
+                if (dim == 192) return AnyImpl{std::in_place_type<Impl<8,192>>, M, efC};
+                if (dim == 304) return AnyImpl{std::in_place_type<Impl<8,304>>, M, efC};
+                if (dim == 784) return AnyImpl{std::in_place_type<Impl<8,784>>, M, efC};
+                break;
+            case 12:
+                if (dim == 108) return AnyImpl{std::in_place_type<Impl<12,108>>, M, efC};
+                if (dim == 132) return AnyImpl{std::in_place_type<Impl<12,132>>, M, efC};
+                if (dim == 264) return AnyImpl{std::in_place_type<Impl<12,264>>, M, efC};
+                if (dim == 516) return AnyImpl{std::in_place_type<Impl<12,516>>, M, efC};
+                break;
+            case 16:
+                if (dim == 64) return AnyImpl{std::in_place_type<Impl<16,64>>, M, efC};
+                if (dim == 128) return AnyImpl{std::in_place_type<Impl<16,128>>, M, efC};
+                if (dim == 256) return AnyImpl{std::in_place_type<Impl<16,256>>, M, efC};
+                if (dim == 512) return AnyImpl{std::in_place_type<Impl<16,512>>, M, efC};
+                if (dim == 768) return AnyImpl{std::in_place_type<Impl<16,768>>, M, efC};
+                if (dim == 4096) return AnyImpl{std::in_place_type<Impl<16,4096>>, M, efC};
+                break;
+            case 20:
+                if (dim == 100) return AnyImpl{std::in_place_type<Impl<20,100>>, M, efC};
+                if (dim == 140) return AnyImpl{std::in_place_type<Impl<20,140>>, M, efC};
+                if (dim == 200) return AnyImpl{std::in_place_type<Impl<20,200>>, M, efC};
+                if (dim == 260) return AnyImpl{std::in_place_type<Impl<20,260>>, M, efC};
+                if (dim == 780) return AnyImpl{std::in_place_type<Impl<20,780>>, M, efC};
+                if (dim == 1040) return AnyImpl{std::in_place_type<Impl<20,1040>>, M, efC};
+                break;
+            case 24:
+                if (dim == 120) return AnyImpl{std::in_place_type<Impl<24,120>>, M, efC};
+                if (dim == 168) return AnyImpl{std::in_place_type<Impl<24,168>>, M, efC};
+                if (dim == 264) return AnyImpl{std::in_place_type<Impl<24,264>>, M, efC};
+                if (dim == 432) return AnyImpl{std::in_place_type<Impl<24,432>>, M, efC};
+                if (dim == 2064) return AnyImpl{std::in_place_type<Impl<24,2064>>, M, efC};
+                break;
+            case 28:
+                if (dim == 280) return AnyImpl{std::in_place_type<Impl<28,280>>, M, efC};
+                if (dim == 392) return AnyImpl{std::in_place_type<Impl<28,392>>, M, efC};
+                if (dim == 784) return AnyImpl{std::in_place_type<Impl<28,784>>, M, efC};
+                if (dim == 1372) return AnyImpl{std::in_place_type<Impl<28,1372>>, M, efC};
+                break;
+            case 32:
+                if (dim == 96) return AnyImpl{std::in_place_type<Impl<32,96>>, M, efC};
+                if (dim == 256) return AnyImpl{std::in_place_type<Impl<32,256>>, M, efC};
+                break;
+            case 36:
+                if (dim == 108) return AnyImpl{std::in_place_type<Impl<36,108>>, M, efC};
+                if (dim == 288) return AnyImpl{std::in_place_type<Impl<36,288>>, M, efC};
+                if (dim == 396) return AnyImpl{std::in_place_type<Impl<36,396>>, M, efC};
+                break;
+            case 40:
+                if (dim == 160) return AnyImpl{std::in_place_type<Impl<40,160>>, M, efC};
+                if (dim == 320) return AnyImpl{std::in_place_type<Impl<40,320>>, M, efC};
+                break;
+            case 48:
+                if (dim == 960) return AnyImpl{std::in_place_type<Impl<48,960>>, M, efC};
+                break;
+            case 52:
+                if (dim == 104) return AnyImpl{std::in_place_type<Impl<52,104>>, M, efC};
+                if (dim == 260) return AnyImpl{std::in_place_type<Impl<52,260>>, M, efC};
+                break;
+            case 56:
+                if (dim == 280) return AnyImpl{std::in_place_type<Impl<56,280>>, M, efC};
+                break;
+            case 60:
+                if (dim == 180) return AnyImpl{std::in_place_type<Impl<60,180>>, M, efC};
+                break;
+            case 64:
+                if (dim == 256) return AnyImpl{std::in_place_type<Impl<64,256>>, M, efC};
+                if (dim == 320) return AnyImpl{std::in_place_type<Impl<64,320>>, M, efC};
+                break;
+            case 68:
+                if (dim == 204) return AnyImpl{std::in_place_type<Impl<68,204>>, M, efC};
+                if (dim == 272) return AnyImpl{std::in_place_type<Impl<68,272>>, M, efC};
+                if (dim == 544) return AnyImpl{std::in_place_type<Impl<68,544>>, M, efC};
+                break;
             case 768:
                 if (dim == 1536) return AnyImpl{std::in_place_type<Impl<768,1536>>, M, efC};
                 break;
@@ -385,6 +531,82 @@ private:
     }
     static AnyImpl makeImplForLoad(size_t dim, size_t numSubspaces) {
         switch (numSubspaces) {
+            case 8:
+                if (dim == 128) return AnyImpl{std::in_place_type<Impl<8,128>>};
+                if (dim == 192) return AnyImpl{std::in_place_type<Impl<8,192>>};
+                if (dim == 304) return AnyImpl{std::in_place_type<Impl<8,304>>};
+                if (dim == 784) return AnyImpl{std::in_place_type<Impl<8,784>>};
+                break;
+            case 12:
+                if (dim == 108) return AnyImpl{std::in_place_type<Impl<12,108>>};
+                if (dim == 132) return AnyImpl{std::in_place_type<Impl<12,132>>};
+                if (dim == 264) return AnyImpl{std::in_place_type<Impl<12,264>>};
+                if (dim == 516) return AnyImpl{std::in_place_type<Impl<12,516>>};
+                break;
+            case 16:
+                if (dim == 64) return AnyImpl{std::in_place_type<Impl<16,64>>};
+                if (dim == 128) return AnyImpl{std::in_place_type<Impl<16,128>>};
+                if (dim == 256) return AnyImpl{std::in_place_type<Impl<16,256>>};
+                if (dim == 512) return AnyImpl{std::in_place_type<Impl<16,512>>};
+                if (dim == 768) return AnyImpl{std::in_place_type<Impl<16,768>>};
+                if (dim == 4096) return AnyImpl{std::in_place_type<Impl<16,4096>>};
+                break;
+            case 20:
+                if (dim == 100) return AnyImpl{std::in_place_type<Impl<20,100>>};
+                if (dim == 140) return AnyImpl{std::in_place_type<Impl<20,140>>};
+                if (dim == 200) return AnyImpl{std::in_place_type<Impl<20,200>>};
+                if (dim == 260) return AnyImpl{std::in_place_type<Impl<20,260>>};
+                if (dim == 780) return AnyImpl{std::in_place_type<Impl<20,780>>};
+                if (dim == 1040) return AnyImpl{std::in_place_type<Impl<20,1040>>};
+                break;
+            case 24:
+                if (dim == 120) return AnyImpl{std::in_place_type<Impl<24,120>>};
+                if (dim == 168) return AnyImpl{std::in_place_type<Impl<24,168>>};
+                if (dim == 264) return AnyImpl{std::in_place_type<Impl<24,264>>};
+                if (dim == 432) return AnyImpl{std::in_place_type<Impl<24,432>>};
+                if (dim == 2064) return AnyImpl{std::in_place_type<Impl<24,2064>>};
+                break;
+            case 28:
+                if (dim == 280) return AnyImpl{std::in_place_type<Impl<28,280>>};
+                if (dim == 392) return AnyImpl{std::in_place_type<Impl<28,392>>};
+                if (dim == 784) return AnyImpl{std::in_place_type<Impl<28,784>>};
+                if (dim == 1372) return AnyImpl{std::in_place_type<Impl<28,1372>>};
+                break;
+            case 32:
+                if (dim == 96) return AnyImpl{std::in_place_type<Impl<32,96>>};
+                if (dim == 256) return AnyImpl{std::in_place_type<Impl<32,256>>};
+                break;
+            case 36:
+                if (dim == 108) return AnyImpl{std::in_place_type<Impl<36,108>>};
+                if (dim == 288) return AnyImpl{std::in_place_type<Impl<36,288>>};
+                if (dim == 396) return AnyImpl{std::in_place_type<Impl<36,396>>};
+                break;
+            case 40:
+                if (dim == 160) return AnyImpl{std::in_place_type<Impl<40,160>>};
+                if (dim == 320) return AnyImpl{std::in_place_type<Impl<40,320>>};
+                break;
+            case 48:
+                if (dim == 960) return AnyImpl{std::in_place_type<Impl<48,960>>};
+                break;
+            case 52:
+                if (dim == 104) return AnyImpl{std::in_place_type<Impl<52,104>>};
+                if (dim == 260) return AnyImpl{std::in_place_type<Impl<52,260>>};
+                break;
+            case 56:
+                if (dim == 280) return AnyImpl{std::in_place_type<Impl<56,280>>};
+                break;
+            case 60:
+                if (dim == 180) return AnyImpl{std::in_place_type<Impl<60,180>>};
+                break;
+            case 64:
+                if (dim == 256) return AnyImpl{std::in_place_type<Impl<64,256>>};
+                if (dim == 320) return AnyImpl{std::in_place_type<Impl<64,320>>};
+                break;
+            case 68:
+                if (dim == 204) return AnyImpl{std::in_place_type<Impl<68,204>>};
+                if (dim == 272) return AnyImpl{std::in_place_type<Impl<68,272>>};
+                if (dim == 544) return AnyImpl{std::in_place_type<Impl<68,544>>};
+                break;
             case 768:
                 if (dim == 1536) return AnyImpl{std::in_place_type<Impl<768,1536>>};
                 break;
@@ -397,17 +619,17 @@ private:
 
 
 public:
-    MNGGIndex(size_t M, size_t efConstruction, size_t numSubspaces, size_t dim)
+    MNGGIndexT(size_t M, size_t efConstruction, size_t numSubspaces, size_t dim)
         : impl(makeImpl(dim, numSubspaces, M, efConstruction)) {}
 
-    MNGGIndex(py::object filepath, size_t numSubspaces, size_t dim)
+    MNGGIndexT(py::object filepath, size_t numSubspaces, size_t dim)
         : impl(makeImplForLoad(dim, numSubspaces))
     {
         const auto path = canon_path(filepath);
         std::visit([&](auto& x){ x.load(path); }, impl);
     }
 
-    MNGGIndex(py::object filepath, py::object rawVectors, size_t numSubspaces, size_t dim)
+    MNGGIndexT(py::object filepath, py::object rawVectors, size_t numSubspaces, size_t dim)
         : impl(makeImplForLoad(dim, numSubspaces))
     {
         const auto path = canon_path(filepath);
@@ -460,6 +682,10 @@ public:
         return std::visit([&](auto& x){ return x.addPoints(pqCentroids, pqCodes, numVectors, rawVectors, toExternalID); }, impl);
     }
 
+    py::dict memoryBreakdown() {
+        return std::visit([&](auto& x){ return x.memoryBreakdown(); }, impl);
+    }
+
     py::object searchKNNPQ(py::object rot, py::array oQueries, size_t efSearch, size_t k, size_t numRefine) {
         return std::visit([&](auto& x){ return x.searchKNNPQ(rot, oQueries, efSearch, k, numRefine); }, impl);
     }
@@ -473,5 +699,10 @@ public:
         return std::visit([&](auto& x){ return x.searchKNN(oQueries, efSearch, k); }, impl);
     }
 };
+
+// default CBCA configuration (16 level-0 edges) and the traditional
+// full-width edge list (64) for the memory breakdown comparison
+using MNGGIndex    = MNGGIndexT<16>;
+using MNGGIndexE64 = MNGGIndexT<64>;
 
 
