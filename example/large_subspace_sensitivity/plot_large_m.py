@@ -70,16 +70,16 @@ markers = {128: "o", 256: "s", 512: "^", 768: "D"}
 
 plt.rcParams.update({
     "font.size": 15,
-    "axes.labelsize": 17,
+    "axes.labelsize": 20,
     "axes.titlesize": 17,
-    "xtick.labelsize": 15,
-    "ytick.labelsize": 15,
+    "xtick.labelsize": 17,
+    "ytick.labelsize": 17,
     "legend.fontsize": 15,
     "pdf.fonttype": 42,
     "ps.fonttype": 42,
 })
 
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.4))
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.6))
 
 # (a) Recall vs QPS per M (throughput-recall tradeoff),
 # keeping only the longest subsequence with increasing Recall / decreasing QPS
@@ -96,8 +96,9 @@ ax1.xaxis.set_major_formatter(ScalarFormatter())
 ax1.xaxis.set_minor_formatter(NullFormatter())
 ax1.set_xticks([200, 500, 1000, 2000, 5000])
 ax1.set_ylim(0.35, 1.02)
+ax1.set_yticks([0.4, 0.6, 0.8, 1.0])
 ax1.grid(alpha=0.3, ls="--")
-ax1.legend(loc="lower left")
+ax1.legend(loc="lower right")
 ax1.set_title("(a) Recall vs. QPS (GIST)", fontweight="bold", color="black")
 
 # (b) SaturationRate bars + Recall line vs M
@@ -121,6 +122,7 @@ for xi, s in zip(x, sat):
                  color="white", zorder=4)
 ax2.set_ylabel("Saturation rate")
 ax2.set_ylim(0, 1.12)
+ax2.set_yticks([0, 0.5, 1.0])
 ax2.set_xticks(x)
 ax2.set_xticklabels([str(m) for m in Ms])
 ax2.set_xlabel("Number of subspaces $M$")
@@ -134,15 +136,19 @@ ax2r.plot(x, rec_mark, color="#1f77b4", marker="o", ms=8, lw=2,
 #                   xytext=(0, -18), ha="center", fontsize=15, color="#1f77b4")
 ax2r.set_ylabel(f"Recall@100 (ef={EF_MARK})", color="#1f77b4")
 ax2r.tick_params(axis="y", labelcolor="#1f77b4")
-ax2r.set_ylim(0.3, 1.05)
+ax2r.set_ylim(0.1, 1.05)
+ax2r.set_yticks([0.2, 0.6, 1.0])
 
 # u16 limit reference: 255*M crosses 65535 between M=256 and M=512
 ax2.axvline(x=1.5, color="gray", ls=":", lw=1.5)
-ax2.text(1.5, 1.05, r"$255 \times M > 65535$", ha="center", fontsize=15, color="gray")
+ax2.text(1.5, 1.05, r"$255 \times M > 65535$ (uint16 limit)", ha="center", fontsize=15, color="gray")
 
 h1, l1 = ax2.get_legend_handles_labels()
 h2, l2 = ax2r.get_legend_handles_labels()
-ax2.legend(h1 + h2, l1 + l2, loc="center left", framealpha=0.9)
+# lower-left corner is free (zero-height bars there); keep clear of the
+# descending recall line and the tall bars on the right
+ax2.legend(h1 + h2, l1 + l2, loc="lower left", bbox_to_anchor=(0.02, 0.10),
+           framealpha=0.95)
 ax2.set_title("(b) Saturation rate and Recall vs. $M$ (GIST)", fontweight="bold", color="black")
 
 fig.tight_layout()
