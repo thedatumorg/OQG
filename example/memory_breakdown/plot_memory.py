@@ -22,7 +22,7 @@ OUT_PNG = os.path.join(SCRIPT_DIR, "memory_breakdown.png")
 HIGHLIGHT_DS = "gist"
 
 # switch: True = index structures only (exclude raw vectors kept for refinement)
-INDEX_ONLY = False  
+INDEX_ONLY = True  
 
 # ── load ──
 data = {}   # (dataset, edge) -> row
@@ -73,7 +73,7 @@ plt.rcParams.update({
     "ps.fonttype": 42,
 })
 
-fig, ax = plt.subplots(figsize=(9.2, 4.8))
+fig, ax = plt.subplots(figsize=(9.2, 3.0))
 
 W = 0.34
 GAP = 0.52          # spacing between the two bars inside a group
@@ -112,16 +112,16 @@ for gi, (gname, ds_list) in enumerate(groups):
                 fontsize=19, fontweight="bold", color="#d62728",
                 arrowprops=dict(arrowstyle="->", color="#d62728", lw=2.0))
 
-ax.set_ylabel("Index memory (GB)" if INDEX_ONLY else "Resident memory (GB)")
+ax.set_ylabel("Memory (GB)" if INDEX_ONLY else "Memory (GB)")
 ax.set_xticks(centers)
 ax.set_xticklabels([g for g, _ in groups], fontweight="bold")
-ax.tick_params(axis="x", pad=52)   # leave room for the per-bar edge labels
+ax.tick_params(axis="x", pad=30)   # leave room for the per-bar edge labels
 ax.set_xlim(-0.75, 2.45)
 ymax = max(sum(comp_values(ds, 64)) for _, ds in groups) * 1.18
 ax.set_ylim(0, ymax)
 ax.set_yticks([0, 2, 4, 6] if ymax > 4 else [0, 1, 2, 3])
 ax.grid(axis="y", alpha=0.3, ls="--")
-ax.legend(loc="upper left", framealpha=0.95)
+ax.legend(loc="upper left", framealpha=0.95, ncols=2, fontsize=12)
 
 fig.tight_layout()
 fig.savefig(OUT_PDF, bbox_inches="tight")
