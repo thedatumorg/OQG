@@ -2987,12 +2987,20 @@ public:
         } else if(secondMaxLevelIDs.size() < batchSize) {
             printf("MaxLevel-1 has less than batchsize (%d) elements, so level down to %d\n", int(batchSize), int(maxLevel) - 1);
             maxLevel--;
-            maxLevelElementsCt = secondMaxLevelIDs.size();
             numNeighbors.pop_back();
-            maxLevelIDs = secondMaxLevelIDs;
+            // drop the top-level edge block of the OLD max-level nodes first;
+            // (previously maxLevelIDs was overwritten before this loop, which
+            // popped edges of the NEW top-level nodes instead and corrupted
+            // the heap once dense-connect wrote through edges[maxLevel-1])
             for(id_t maxLevelID : maxLevelIDs) {
                 nodes[maxLevelID].edges.pop_back();
             }
+            // the old max-level nodes still live on the new max level,
+            // so the new top level is secondMaxLevelIDs + old maxLevelIDs
+            secondMaxLevelIDs.insert(secondMaxLevelIDs.end(),
+                                     maxLevelIDs.begin(), maxLevelIDs.end());
+            maxLevelIDs = secondMaxLevelIDs;
+            maxLevelElementsCt = maxLevelIDs.size();
         }
 
         printf("We have %d elements in level %d\n", int(maxLevelElementsCt), int(maxLevel));

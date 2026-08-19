@@ -10,13 +10,14 @@ cd "$(dirname "$0")"
 
 DS=sift
 
-for cfg in "128 32" "256 64"; do
+# for cfg in "128 32" "256 64"; do
+for cfg in "256 64"; do
     set -- $cfg
     BATCH=$1
     EDGE=$2
 
     echo "=== [$DS] train batch=$BATCH edge=$EDGE ==="
-    python train_cbca.py --ds $DS --batch $BATCH --edge $EDGE
+    taskset -c 0-127 python train_cbca.py --ds $DS --batch $BATCH --edge $EDGE
 
     echo "=== [$DS] test batch=$BATCH edge=$EDGE ==="
     python test_cbca.py --ds $DS --batch $BATCH --edge $EDGE
