@@ -142,17 +142,28 @@ inline std::filesystem::path canon_path(const py::object& any_path) {
 
 
 
-// numLevel0EdgesT is a template parameter so that both the CBCA default
-// (16) and the traditional full-width edge list (64) can be exposed to
-// Python side-by-side for the memory breakdown study.
-template<size_t numLevel0EdgesT>
+// batchSizeT (the graph degree D) and numLevel0EdgesT (the CBCA-compressed
+// level-0 edge count d) are template parameters so that multiple (D, d)
+// configurations can be exposed to Python side-by-side:
+//   - the CBCA default (64, 16) and the traditional full-width edge list
+//     (64, 64) for the memory breakdown study;
+//   - (128, 32) and (256, 64) for the CBCA d = D/4 sensitivity study.
+template<size_t batchSizeT, size_t numLevel0EdgesT>
 class MNGGIndexT {
 public:
     using dist_t = float;
     using id_t   = unsigned int;
     constexpr static size_t numCentroids = 256;
-    constexpr static size_t batchSize    = 64;
+    constexpr static size_t batchSize    = batchSizeT;
     constexpr static size_t numLevel0Edges = numLevel0EdgesT;
+
+    static_assert(batchSize % 64 == 0, "batchSize must be a multiple of 64 (AVX-512 kernels)");
+    static_assert(batchSize % numLevel0Edges == 0, "numLevel0Edges must divide batchSize");
+
+    // only the default batchSize compiles the full (numSubspaces, dim) combo
+    // set; the CBCA-specific batch sizes are restricted to the CBCA datasets
+    // to keep template instantiation cost low
+    constexpr static bool useFullComboSet = (batchSizeT == 64);
 
 private:
     template<size_t NumSubspaces, size_t dim>
@@ -436,14 +447,24 @@ private:
     };
 
 
-    using AnyImpl = std::variant<
+    using FullAnyImpl = std::variant<
         Impl<8,128>, Impl<8,192>, Impl<8,304>, Impl<8,784>, Impl<12,108>, Impl<12,132>, Impl<12,264>, Impl<12,516>, Impl<16,64>, Impl<16,128>, Impl<16,256>, Impl<16,512>, Impl<16,768>, Impl<16,4096>, Impl<20,100>, Impl<20,140>, Impl<20,200>, Impl<20,260>, Impl<20,780>, Impl<20,1040>, Impl<24,120>, Impl<24,168>, Impl<24,264>, Impl<24,432>, Impl<24,2064>, Impl<28,280>, Impl<28,392>, Impl<28,784>, Impl<28,1372>, Impl<32,96>, Impl<32,256>, Impl<36,108>, Impl<36,288>, Impl<36,396>, Impl<40,160>, Impl<40,320>, Impl<48,960>, Impl<52,104>, Impl<52,260>, Impl<56,280>, Impl<60,180>, Impl<64,256>, Impl<64,320>, Impl<68,204>, Impl<68,272>, Impl<68,544>, Impl<768,1536>
     >;
+
+    // batchSize != 64 instantiations exist only for the CBCA d=D/4
+    // sensitivity study; they compile the sift/glove/gist combos only,
+    // keeping template instantiation cost low.
+    using CBCAAnyImpl = std::variant<
+        Impl<16,128>, Impl<24,120>, Impl<48,960>
+    >;
+
+    using AnyImpl = std::conditional_t<useFullComboSet, FullAnyImpl, CBCAAnyImpl>;
 
     AnyImpl impl;
 
     static AnyImpl makeImpl(size_t dim, size_t numSubspaces, size_t M, size_t efC) {
-        switch (numSubspaces) {
+        if constexpr (useFullComboSet) {
+            switch (numSubspaces) {
             case 8:
                 if (dim == 128) return AnyImpl{std::in_place_type<Impl<8,128>>, M, efC};
                 if (dim == 192) return AnyImpl{std::in_place_type<Impl<8,192>>, M, efC};
@@ -525,12 +546,28 @@ private:
                 break;
             default:
                 break;
+            }
+        } else {
+            switch (numSubspaces) {
+            case 16:
+                if (dim == 128) return AnyImpl{std::in_place_type<Impl<16,128>>, M, efC};
+                break;
+            case 24:
+                if (dim == 120) return AnyImpl{std::in_place_type<Impl<24,120>>, M, efC};
+                break;
+            case 48:
+                if (dim == 960) return AnyImpl{std::in_place_type<Impl<48,960>>, M, efC};
+                break;
+            default:
+                break;
+            }
         }
         printf("Input (numSubspaces, dim) is (%lu,%lu)\n", numSubspaces, dim);
         throw std::invalid_argument("Unsupported (numSubspaces, dim) combination");
     }
     static AnyImpl makeImplForLoad(size_t dim, size_t numSubspaces) {
-        switch (numSubspaces) {
+        if constexpr (useFullComboSet) {
+            switch (numSubspaces) {
             case 8:
                 if (dim == 128) return AnyImpl{std::in_place_type<Impl<8,128>>};
                 if (dim == 192) return AnyImpl{std::in_place_type<Impl<8,192>>};
@@ -612,6 +649,21 @@ private:
                 break;
             default:
                 break;
+            }
+        } else {
+            switch (numSubspaces) {
+            case 16:
+                if (dim == 128) return AnyImpl{std::in_place_type<Impl<16,128>>};
+                break;
+            case 24:
+                if (dim == 120) return AnyImpl{std::in_place_type<Impl<24,120>>};
+                break;
+            case 48:
+                if (dim == 960) return AnyImpl{std::in_place_type<Impl<48,960>>};
+                break;
+            default:
+                break;
+            }
         }
         printf("Input (numSubspaces, dim) is (%lu,%lu)\n", numSubspaces, dim);
         throw std::invalid_argument("Unsupported (numSubspaces, dim) combination");
@@ -702,7 +754,12 @@ public:
 
 // default CBCA configuration (16 level-0 edges) and the traditional
 // full-width edge list (64) for the memory breakdown comparison
-using MNGGIndex    = MNGGIndexT<16>;
-using MNGGIndexE64 = MNGGIndexT<64>;
+using MNGGIndex    = MNGGIndexT<64, 16>;
+using MNGGIndexE64 = MNGGIndexT<64, 64>;
+
+// CBCA d = D/4 sensitivity: D(batchSize)=128 -> d=32, D=256 -> d=64
+// (D=64 -> d=16 is MNGGIndex above); restricted to sift/glove/gist combos
+using MNGGIndexB128E32 = MNGGIndexT<128, 32>;
+using MNGGIndexB256E64 = MNGGIndexT<256, 64>;
 
 

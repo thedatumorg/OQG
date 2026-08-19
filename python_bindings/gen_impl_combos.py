@@ -19,6 +19,10 @@ OQG_EXAMPLE_DIR = os.path.join(os.path.dirname(SCRIPT_DIR), "example")
 sys.path.insert(0, OQG_EXAMPLE_DIR)
 from dataset_config import datasets, suggested_subspaces
 
+# snapshot before main() mutates suggested_subspaces (e.g. gist -> 768 for
+# the large-subspace experiment); the CBCA combos must use the true defaults
+ORIG_SUGGESTED = dict(suggested_subspaces)
+
 BINDINGS_PATH = os.path.join(SCRIPT_DIR, "mn_bindings.hpp")
 
 # fixed-bit ablation settings; keep consistent with
@@ -31,6 +35,10 @@ INCLUDE_SUGGESTED = True
 # extra combos required by other experiments (e.g. large-subspace sensitivity on GIST)
 EXTRA_COMBOS = [(128, 1024), (256, 1024), (512, 1024), (1024, 1024)]
 EXTRA_COMBOS = [(48, 960)]  # gist default suggested combo (memory_breakdown uses it)
+
+# datasets covered by the CBCA (d = D/4) sensitivity study; the batchSize != 64
+# MNGGIndexT instantiations only compile these combos to keep build time low
+CBCA_DATASETS = ["gist", "glove", "sift"]
 
 def padded_dim(dim: int, mod: int) -> int:
     return ((dim + mod - 1) // mod) * mod
@@ -63,57 +71,88 @@ def collect_combos(only_datasets=None) -> list[tuple[int, int]]:
     return sorted(combos)  # sorted & deduplicated by (numSubspaces, dim)
 
 
+def cbca_combos() -> list[tuple[int, int]]:
+    combos = set()
+    for name in CBCA_DATASETS:
+        m = ORIG_SUGGESTED[name]
+        combos.add((m, padded_dim(datasets[name]["dim"], m)))
+    return sorted(combos)
+
+
 def gen_code(combos: list[tuple[int, int]]) -> str:
     variant_items = ", ".join(f"Impl<{m},{d}>" for m, d in combos)
+    cbca = cbca_combos()
+    cbca_items = ", ".join(f"Impl<{m},{d}>" for m, d in cbca)
 
     # group dims by numSubspaces, keeping sorted order
-    by_m: dict[int, list[int]] = {}
-    for m, d in combos:
-        by_m.setdefault(m, []).append(d)
+    def group(cs: list[tuple[int, int]]) -> dict[int, list[int]]:
+        by_m: dict[int, list[int]] = {}
+        for m, d in cs:
+            by_m.setdefault(m, []).append(d)
+        return by_m
 
-    def switch_body(with_args: bool) -> str:
+    def switch_body(by_m: dict[int, list[int]], with_args: bool, pad: str) -> str:
         args = ", M, efC" if with_args else ""
         lines = []
         for m in sorted(by_m):
-            lines.append(f"            case {m}:")
+            lines.append(f"{pad}case {m}:")
             for d in by_m[m]:
                 lines.append(
-                    f"                if (dim == {d}) return AnyImpl{{std::in_place_type<Impl<{m},{d}>>{args}}};")
-            lines.append("                break;")
-        lines.append("            default:")
-        lines.append("                break;")
+                    f"{pad}    if (dim == {d}) return AnyImpl{{std::in_place_type<Impl<{m},{d}>>{args}}};")
+            lines.append(f"{pad}    break;")
+        lines.append(f"{pad}default:")
+        lines.append(f"{pad}    break;")
         return "\n".join(lines)
 
-    return f"""    using AnyImpl = std::variant<
-        {variant_items}
-    >;
+    full_m = group(combos)
+    cbca_m = group(cbca)
 
-    AnyImpl impl;
-
-    static AnyImpl makeImpl(size_t dim, size_t numSubspaces, size_t M, size_t efC) {{
-        switch (numSubspaces) {{
-{switch_body(True)}
-        }}
-        printf("Input (numSubspaces, dim) is (%lu,%lu)\\n", numSubspaces, dim);
-        throw std::invalid_argument("Unsupported (numSubspaces, dim) combination");
-    }}
-    static AnyImpl makeImplForLoad(size_t dim, size_t numSubspaces) {{
-        switch (numSubspaces) {{
-{switch_body(False)}
+    def make_fn(name: str, sig: str, with_args: bool) -> str:
+        return f"""    static AnyImpl {name}({sig}) {{
+        if constexpr (useFullComboSet) {{
+            switch (numSubspaces) {{
+{switch_body(full_m, with_args, ' ' * 12)}
+            }}
+        }} else {{
+            switch (numSubspaces) {{
+{switch_body(cbca_m, with_args, ' ' * 12)}
+            }}
         }}
         printf("Input (numSubspaces, dim) is (%lu,%lu)\\n", numSubspaces, dim);
         throw std::invalid_argument("Unsupported (numSubspaces, dim) combination");
     }}"""
+
+    return f"""    using FullAnyImpl = std::variant<
+        {variant_items}
+    >;
+
+    // batchSize != 64 instantiations exist only for the CBCA d=D/4
+    // sensitivity study; they compile the sift/glove/gist combos only,
+    // keeping template instantiation cost low.
+    using CBCAAnyImpl = std::variant<
+        {cbca_items}
+    >;
+
+    using AnyImpl = std::conditional_t<useFullComboSet, FullAnyImpl, CBCAAnyImpl>;
+
+    AnyImpl impl;
+
+{make_fn("makeImpl", "size_t dim, size_t numSubspaces, size_t M, size_t efC", True)}
+{make_fn("makeImplForLoad", "size_t dim, size_t numSubspaces", False)}"""
 
 
 def apply_to_bindings(code: str):
     with open(BINDINGS_PATH, "r") as f:
         src = f.read()
 
-    start_anchor = "    using AnyImpl = std::variant<"
+    start_anchor = "    using FullAnyImpl = std::variant<"
     start = src.find(start_anchor)
     if start < 0:
-        raise RuntimeError("start anchor 'using AnyImpl = std::variant<' not found")
+        # first migration from the old single-list layout
+        start_anchor = "    using AnyImpl = std::variant<"
+        start = src.find(start_anchor)
+    if start < 0:
+        raise RuntimeError("start anchor 'using [Full]AnyImpl = std::variant<' not found")
 
     # end = closing "    }" right after the second (makeImplForLoad's) throw
     throw_anchor = 'throw std::invalid_argument("Unsupported (numSubspaces, dim) combination");'
