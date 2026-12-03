@@ -26,7 +26,7 @@ cd ../example
 bash train_test.sh
 ```
 Now you can check the result at train.csv and test_k100.csv.  
-Please check example/train.py and example/test.py for details.  
+Please check **example/train.py** and **example/test.py** for details.  
 
 # Set your own datasets
 ```
@@ -37,6 +37,4 @@ cd $YOUR_DATASET_NAME
 Then upload your base.fvecs, groundtruth.ivecs, query.fvecs into $YOUR_DATASET_NAME.  
 Then open example/dataset/dataset_config.py and config there.
 
-# Search Performance
-![Search Performance](Average.png)
 
